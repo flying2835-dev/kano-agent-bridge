@@ -1,0 +1,19 @@
+{
+  "name": "kano-agent-canvas",
+  "version": "0.1.0",
+  "description": "ComfyUI live canvas bridge extension for Kano Agent Bridge",
+  "author": "flying",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@kano-agent-bridge/protocol": "*",
+    "happy-dom": "^17.4.4",
+    "modern-screenshot": "^4.7.0",
+    "vite": "^6.3.5"
+  }
+}
