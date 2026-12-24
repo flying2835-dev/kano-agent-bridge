@@ -157,8 +157,8 @@ export class CanvasHub {
 
     ws.on('close', () => {
       clearTimeout(authTimer)
-      if (authenticatedId) {
-        this.teardownSession(authenticatedId, 'ComfyUI canvas disconnected')
+      if (authenticatedId && this.sessions.get(authenticatedId)?.ws === ws) {
+        this.teardownSession(authenticatedId, 'ComfyUI canvas disconnected', ws)
       }
     })
 
@@ -196,13 +196,18 @@ export class CanvasHub {
         (s) => s.registration.comfyUrl === target.comfyUrl
       )
       if (matches.length === 1) return matches[0]!
-      if (matches.length > 1) {
+      if (matches.length === 0) {
         throw new BridgeError(
           'VALIDATION_ERROR',
-          `Multiple canvases are connected for "${target.comfyUrl}"; specify canvas_id explicitly`,
-          { availableCanvases: matches.map((m) => m.registration) }
+          `No connected canvas matches comfy_url "${target.comfyUrl}"`,
+          { availableCanvases: this.listCanvases() }
         )
       }
+      throw new BridgeError(
+        'VALIDATION_ERROR',
+        `Multiple canvases are connected for "${target.comfyUrl}"; specify canvas_id explicitly`,
+        { availableCanvases: matches.map((m) => m.registration) }
+      )
     }
 
     if (this.sessions.size === 1) {
@@ -269,9 +274,10 @@ export class CanvasHub {
     }
   }
 
-  private teardownSession(canvasId: string, reason: string): void {
+  private teardownSession(canvasId: string, reason: string, expectedWs?: WebSocket): void {
     const session = this.sessions.get(canvasId)
     if (!session) return
+    if (expectedWs && session.ws !== expectedWs) return
     this.sessions.delete(canvasId)
     const err = new BridgeError('CANVAS_DISCONNECTED', reason)
     for (const [reqId, entry] of session.pending.entries()) {

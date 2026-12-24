@@ -33,13 +33,18 @@ export class KanoHub {
   }
 
   isPaused(): boolean {
-    return Boolean(this.state?.paused)
+    // Fail-closed until first Kano state snapshot arrives after WS connect
+    if (this.state === null) return true
+    return Boolean(this.state.paused)
   }
 
   attachSocket(ws: WebSocket): void {
     if (this.socket && this.socket !== ws) {
       const prev = this.socket
       this.socket = null
+      this.rejectAllPending(
+        new BridgeError('KANO_DISCONNECTED', 'Kano plugin WebSocket replaced while request was in flight')
+      )
       try {
         prev.close(1000, 'Replaced by newer Kano plugin connection')
       } catch {

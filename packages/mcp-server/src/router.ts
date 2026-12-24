@@ -27,6 +27,7 @@ export interface ToolRouterDeps {
   canvasHub: CanvasHub
   comfyClient: ComfyApiClient
   marketClient: MarketSearchClient
+  allowedUploadRoots?: string[]
 }
 
 export class ToolRouter {
@@ -35,6 +36,7 @@ export class ToolRouter {
   private readonly canvasHub: CanvasHub
   private readonly comfyClient: ComfyApiClient
   private readonly marketClient: MarketSearchClient
+  private readonly allowedUploadRoots: string[]
   private readonly activityLog: ActivityLogEntry[] = []
   private readonly agents = new Map<string, ConnectedAgentInfo>()
 
@@ -44,6 +46,7 @@ export class ToolRouter {
     this.canvasHub = deps.canvasHub
     this.comfyClient = deps.comfyClient
     this.marketClient = deps.marketClient
+    this.allowedUploadRoots = deps.allowedUploadRoots ?? []
   }
 
   listCoreTools(): readonly ToolDefinition[] {
@@ -264,7 +267,8 @@ export class ToolRouter {
         return { connected: true, canvases }
       }
 
-      // High-impact destructive clear must be confirmed by Kano plugin before reaching canvas!
+      // High-impact destructive clear must be confirmed by Kano plugin before reaching canvas,
+      // then re-checked against pause/disconnect immediately before dispatch (anti-TOCTOU).
       if (name === 'canvas_workflow' && params.action === 'clear' && this.kanoHub.isConnected()) {
         await this.kanoHub.invoke(
           'kano_confirm_external_action',
@@ -272,6 +276,10 @@ export class ToolRouter {
           caller,
           65000
         )
+        this.guard.assertExecutionAllowed(name, params, {
+          kanoConnected: this.kanoHub.isConnected(),
+          kanoPaused: this.kanoHub.isPaused()
+        })
       }
 
       if (name === 'canvas_interrupt') {
@@ -306,14 +314,16 @@ export class ToolRouter {
       }
 
       if (name === 'canvas_run') {
-        const queued = (await this.canvasHub.invoke('canvas_run', params, { canvasId, comfyUrl }, 30000)) as {
+        const targetSession = this.canvasHub.resolveTargetSession({ canvasId, comfyUrl })
+        const targetComfyUrl = targetSession.registration.comfyUrl
+        const queued = (await this.canvasHub.invoke('canvas_run', params, { canvasId: targetSession.registration.canvasId }, 30000)) as {
           promptId?: string
           error?: unknown
         }
         const shouldWait = params.wait !== false
         if (shouldWait && queued?.promptId) {
-          const baseUrl = this.resolveComfyBaseUrl(comfyUrl)
-          const timeoutMs = typeof params.timeout_ms === 'number' ? params.timeout_ms : 300000
+          const baseUrl = this.resolveComfyBaseUrl(comfyUrl ?? targetComfyUrl)
+          const timeoutMs = typeof params.timeout_ms === 'number' && Number.isFinite(params.timeout_ms) ? params.timeout_ms : 300000
           const done = await this.comfyClient.waitForPromptCompletion(baseUrl, queued.promptId, timeoutMs)
           return { promptId: queued.promptId, ...done }
         }
@@ -332,12 +342,20 @@ export class ToolRouter {
           search: typeof params.search === 'string' ? params.search : undefined,
           limit: typeof params.limit === 'number' ? params.limit : undefined
         })
-      case 'comfy_upload_image':
+      case 'comfy_upload_image': {
+        const comfyAppPath = this.resolvePrimaryComfyAppPath()
+        const roots = [
+          ...(comfyAppPath ? [comfyAppPath] : []),
+          path.join(os.tmpdir(), 'kano-agent-bridge-screenshots'),
+          ...this.allowedUploadRoots
+        ]
         return await this.comfyClient.uploadImage(baseUrl, String(params.file_path ?? ''), {
           subfolder: typeof params.subfolder === 'string' ? params.subfolder : undefined,
           overwrite: typeof params.overwrite === 'boolean' ? params.overwrite : undefined,
-          imageType: params.image_type === 'temp' ? 'temp' : 'input'
+          imageType: params.image_type === 'temp' ? 'temp' : 'input',
+          allowedRoots: roots
         })
+      }
       case 'comfy_queue_status':
         return await this.comfyClient.getQueueStatus(baseUrl)
       case 'comfy_get_history':

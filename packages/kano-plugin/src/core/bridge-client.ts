@@ -11,16 +11,23 @@ import type { BridgeStore } from '../state/bridge-store.js'
 import { collectKanoAppsWithPaths, executeKanoTool } from './kano-executors.js'
 import { syncCanvasBridgeConfig } from './canvas-installer.js'
 
+export interface RotateTokensResult {
+  revokedOnDaemon: boolean
+  syncedCanvases: number
+  warning?: string
+}
+
 export interface KanoBridgeClientHandle {
   stop(): void
   reconnectNow(): void
   pushStateNow(): Promise<void>
   probeHealth(): Promise<{ ok: boolean; paired?: boolean }>
-  rotateTokensAndSync(): Promise<void>
+  rotateTokensAndSync(): Promise<RotateTokensResult>
 }
 
 export function startKanoBridgeClient(api: PluginApi, store: BridgeStore): KanoBridgeClientHandle {
   let stopped = false
+  let rotating = false
   let currentAbort: AbortController | null = null
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let stateTimer: ReturnType<typeof setInterval> | null = null
@@ -53,7 +60,7 @@ export function startKanoBridgeClient(api: PluginApi, store: BridgeStore): KanoB
   }
 
   async function pushStateNow(): Promise<void> {
-    if (stopped || !store.state.masterToken) return
+    if (stopped || rotating || !store.state.masterToken) return
     try {
       const resp = await api.http.postJson(`${baseUrl()}/bridge/kano/state`, await buildStateSnapshot(), {
         headers: authHeaders(),
@@ -197,20 +204,37 @@ export function startKanoBridgeClient(api: PluginApi, store: BridgeStore): KanoB
     }
   }
 
-  async function rotateTokensAndSync(): Promise<void> {
-    const { oldMasterToken, masterToken, canvasToken } = await store.rotateTokens()
-    // Notify running bridge authenticated with OLD masterToken so old tokens are revoked immediately
+  async function rotateTokensAndSync(): Promise<RotateTokensResult> {
+    rotating = true
+    const wasConnected = store.state.bridgeConnected
     try {
-      await api.http.postJson(
-        `${baseUrl()}/bridge/kano/rotate-tokens`,
-        { masterToken, canvasToken },
-        { headers: authHeaders(oldMasterToken), timeout: 5 }
-      )
-    } catch {
-      // Bridge may be offline; new tokens are persisted in SSOT storage and ready for next start
+      const { oldMasterToken, masterToken, canvasToken } = await store.rotateTokens()
+      let revokedOnDaemon = false
+      let warning: string | undefined
+
+      try {
+        const resp = await api.http.postJson(
+          `${baseUrl()}/bridge/kano/rotate-tokens`,
+          { masterToken, canvasToken },
+          { headers: authHeaders(oldMasterToken), timeout: 5 }
+        )
+        if (resp.status_code >= 200 && resp.status_code < 300) {
+          revokedOnDaemon = true
+        } else {
+          warning = `本地桥接服务返回 HTTP ${resp.status_code}，旧 Token 可能仍被当前运行中的守护进程接受，请重启本地桥接服务以立即作废旧 Token。`
+        }
+      } catch (err) {
+        if (wasConnected) {
+          warning = `通知本地桥接服务作废旧 Token 失败（${err instanceof Error ? err.message : String(err)}），请重启本地桥接服务以立即生效。`
+        }
+      }
+
+      const syncedCanvases = await syncCanvasBridgeConfig(api, store)
+      reconnectNow()
+      return { revokedOnDaemon, syncedCanvases, ...(warning ? { warning } : {}) }
+    } finally {
+      rotating = false
     }
-    await syncCanvasBridgeConfig(api, store)
-    reconnectNow()
   }
 
   function reconnectNow(): void {

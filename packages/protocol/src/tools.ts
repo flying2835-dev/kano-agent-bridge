@@ -392,6 +392,7 @@ export const CORE_TOOL_CATALOG: readonly ToolDefinition[] = Object.freeze([
     mutating: true,
     inputSchema: obj({
       canvas_id: { type: 'string' },
+      comfy_url: { type: 'string' },
       batch_count: { type: 'number', minimum: 1, maximum: 16 },
       wait: { type: 'boolean', description: 'Wait for execution completion (default true).' },
       timeout_ms: { type: 'number', description: 'Execution timeout in ms (default 300000).' }

@@ -256,4 +256,65 @@ describe('Task 7: Kano executors, 1A node installer, versioned canvas deployer, 
 
     client.stop()
   })
+
+  it('fix_2_9_10_rotate_failure_surfaced_custom_tool_policy_enforced_and_nan_logs_bounded', async () => {
+    const mock = createMockPluginApi({ pluginId: 'agent-bridge' })
+    setupMockComfyApp(mock)
+    const store = createBridgeStore(mock.api)
+    await store.init()
+    store.state.bridgeConnected = true
+
+    // #10: NaN lines in kano_get_app_logs MUST NOT bypass 200-line cap
+    const logs = (await executeKanoTool(
+      mock.api,
+      store,
+      'kano_get_app_logs',
+      { lines: 'not-a-number' },
+      { clientName: 'antigravity', transport: 'mcp-http' }
+    )) as { lines: string[] }
+    expect(logs.lines.length).toBeLessThanOrEqual(200)
+
+    // #9: Custom plugin tool declaring policyCategory='destructive_file' MUST respect policy (deny blocks it!)
+    await store.setPolicy('destructive_file', 'deny')
+    store.registerCustomTool(
+      {
+        name: 'plugin_wipe_cache',
+        description: 'Deletes cache',
+        pluginId: 'other',
+        mutating: true,
+        policyCategory: 'destructive_file',
+        inputSchema: { type: 'object', properties: {} }
+      },
+      async () => ({ wiped: true })
+    )
+    await expect(
+      executeKanoTool(
+        mock.api,
+        store,
+        'bridge_custom_tools',
+        { action: 'invoke', tool_name: 'plugin_wipe_cache', arguments: {} },
+        { clientName: 'antigravity', transport: 'mcp-http' }
+      )
+    ).rejects.toMatchObject({ code: 'USER_DENIED' })
+
+    // #2: rotateTokensAndSync MUST report revocation failure instead of silently claiming success
+    mock.api.http.websocket = vi.fn(async (_opts, handlers) => {
+      handlers.onOpen?.()
+      await new Promise(() => {})
+    }) as never
+    mock.api.http.postJson = vi.fn(async (url: string) => {
+      if (url.endsWith('/bridge/kano/rotate-tokens')) {
+        return { status_code: 500, headers: {}, body: JSON.stringify({ ok: false }) }
+      }
+      return { status_code: 200, headers: {}, body: JSON.stringify({ ok: true }) }
+    }) as never
+    mock.api.fs.exists = vi.fn(async () => false) as never
+
+    const client = startKanoBridgeClient(mock.api, store)
+    await new Promise((r) => setTimeout(r, 15))
+    const rotResult = await client.rotateTokensAndSync()
+    expect(rotResult.revokedOnDaemon).toBe(false)
+    expect(rotResult.warning).toBeTruthy()
+    client.stop()
+  })
 })

@@ -21,6 +21,12 @@ const MODEL_SUBDIR_MAP: Record<string, string> = {
   text_encoder: 'models/text_encoders'
 }
 
+function clampInt(raw: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, Math.trunc(n)))
+}
+
 export function collectKanoApps(api: PluginApi, pluginFilter?: string): KanoAppSummary[] {
   const rawApps = pluginFilter ? api.apps.list(pluginFilter) : api.apps.list()
   return rawApps.map((app) => {
@@ -137,7 +143,24 @@ export async function executeKanoTool(
   }
 
   // Enforce Master Pause + 2-tier policy confirmation gate (with post-confirm TOCTOU re-check)
-  await evaluateAndConfirmPolicy(api, store, tool, params, caller)
+  // For bridge_custom_tools(invoke), also inherit the registered custom tool's mutating & policyCategory
+  let mutatingOverride: boolean | undefined
+  let policyCategoryOverride: import('@kano-agent-bridge/protocol').PolicyCategory | undefined
+  let customSummary: string | undefined
+  if (tool === 'bridge_custom_tools' && params.action === 'invoke') {
+    const customName = typeof params.tool_name === 'string' ? params.tool_name : ''
+    const customDef = store.listCustomTools().find((t) => t.name === customName)
+    if (customDef) {
+      mutatingOverride = customDef.mutating
+      policyCategoryOverride = customDef.policyCategory
+      customSummary = `调用第三方插件扩展工具：${customDef.name} (${customDef.pluginId})`
+    }
+  }
+  await evaluateAndConfirmPolicy(api, store, tool, params, caller, {
+    mutatingOverride,
+    policyCategoryOverride,
+    customSummary
+  })
 
   switch (tool) {
     case 'kano_list_apps': {
@@ -178,7 +201,7 @@ export async function executeKanoTool(
       const rawLogs = session?.getState().logs ?? []
       const search = typeof params.search === 'string' ? params.search.trim().toLowerCase() : ''
       const filtered = search ? rawLogs.filter((line) => line.toLowerCase().includes(search)) : rawLogs
-      const limit = Math.min(200, Math.max(1, Number(params.lines ?? 80)))
+      const limit = clampInt(params.lines, 80, 1, 200)
       return {
         appId: app.id,
         totalLines: rawLogs.length,
@@ -239,8 +262,8 @@ export async function executeKanoTool(
         if (search && !nameStr.includes(search)) return false
         return true
       })
-      const offset = Math.max(0, Number(params.offset ?? 0))
-      const limit = Math.min(200, Math.max(1, Number(params.limit ?? 50)))
+      const offset = clampInt(params.offset, 0, 0, 100000)
+      const limit = clampInt(params.limit, 50, 1, 200)
       return {
         appId: app.id,
         total: allModels.length,
@@ -418,8 +441,8 @@ export async function executeKanoTool(
           search: typeof params.search === 'string' ? params.search : undefined,
           kind: (params.kind as 'all' | 'image' | 'video' | undefined) ?? 'all',
           favorite_only: Boolean(params.favorite_only),
-          limit: Math.min(100, Math.max(1, Number(params.limit ?? 20))),
-          offset: Math.max(0, Number(params.offset ?? 0)),
+          limit: clampInt(params.limit, 20, 1, 100),
+          offset: clampInt(params.offset, 0, 0, 100000),
           sort: 'latest'
         })
       }

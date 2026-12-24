@@ -18,6 +18,8 @@ const CATEGORY_LABELS: Record<PolicyCategory, string> = {
 export interface PolicyEvalOptions {
   confirmTimeoutMs?: number
   customSummary?: string
+  mutatingOverride?: boolean
+  policyCategoryOverride?: PolicyCategory
 }
 
 function summarizeAction(tool: string, params: Record<string, unknown>, customSummary?: string): string {
@@ -51,14 +53,14 @@ export async function evaluateAndConfirmPolicy(
   caller: CallerInfo,
   options: PolicyEvalOptions = {}
 ): Promise<void> {
-  const mutating = isToolMutating(tool, params)
+  const mutating = options.mutatingOverride ?? isToolMutating(tool, params)
   if (!mutating) return
 
   if (store.state.paused) {
     throw new BridgeError('BRIDGE_PAUSED', 'Agent 操控已在 Kano 顶栏暂停')
   }
 
-  const category = getToolPolicyCategory(tool, params)
+  const category = options.policyCategoryOverride ?? getToolPolicyCategory(tool, params)
   if (!category) return
 
   const policyAction = store.state.policy[category] ?? 'confirm'

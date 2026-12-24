@@ -18,6 +18,12 @@ const NAME_TO_MODE: Record<string, number> = {
   bypass: 4
 }
 
+function clampInt(raw: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, Math.trunc(n)))
+}
+
 function getNodes(adapter: ComfyAppAdapter): LiteGraphNode[] {
   return adapter.getGraph()._nodes ?? []
 }
@@ -224,8 +230,8 @@ export function createCanvasCommandDispatcher(adapter: ComfyAppAdapter) {
         const groupFilter = typeof params.group === 'string' ? params.group.trim().toLowerCase() : ''
         const typeFilter = typeof params.node_type === 'string' ? params.node_type.trim().toLowerCase() : ''
         const interactiveOnly = Boolean(params.interactive_only)
-        const limit = Math.min(100, Math.max(1, Number(params.limit ?? 40)))
-        const offset = Math.max(0, Number(params.offset ?? 0))
+        const limit = clampInt(params.limit, 40, 1, 100)
+        const offset = clampInt(params.offset, 0, 0, 100000)
 
         const matchedGroups = groupFilter
           ? groups.filter((g) => (g.title ?? '').toLowerCase().includes(groupFilter))
@@ -377,12 +383,27 @@ export function createCanvasCommandDispatcher(adapter: ComfyAppAdapter) {
               : controls.filter((c) => c.label.toLowerCase().includes(labelQuery.toLowerCase()))
         }
 
-        let target = explicitIndex !== undefined ? matches[explicitIndex] : matches[0]
         if (!labelQuery && explicitIndex === undefined) {
           throw new BridgeError('VALIDATION_ERROR', 'Specify label or index to click a DOM control', {
             availableControls: controls.map(({ element: _el, ...rest }) => rest)
           })
         }
+        if (labelQuery && explicitIndex === undefined && matches.length > 1) {
+          throw new BridgeError(
+            'VALIDATION_ERROR',
+            `Ambiguous control label "${labelQuery}" matches ${matches.length} controls inside node ${node.id}; specify index explicitly`,
+            {
+              label: labelQuery,
+              matchingControls: matches.map((m, idx) => ({
+                matchIndex: idx,
+                widgetName: m.widgetName,
+                label: m.label,
+                domIndex: m.index
+              }))
+            }
+          )
+        }
+        const target = explicitIndex !== undefined ? matches[explicitIndex] : matches[0]
         if (!target) {
           throw new BridgeError(
             'VALIDATION_ERROR',
@@ -410,18 +431,38 @@ export function createCanvasCommandDispatcher(adapter: ComfyAppAdapter) {
           throw new BridgeError('VALIDATION_ERROR', 'operations must be a non-empty array')
         }
 
+        // Atomic pre-validation before mutating graph
+        type PreparedEditOp =
+          | { kind: 'add'; classType: string; created: LiteGraphNode; op: Record<string, unknown> }
+          | { kind: 'remove'; node: LiteGraphNode }
+          | { kind: 'update'; node: LiteGraphNode; op: Record<string, unknown> }
+
+        const prepared: PreparedEditOp[] = params.operations.map((rawOp) => {
+          const op = rawOp as Record<string, unknown>
+          if (op.op === 'add') {
+            const classType = typeof op.class_type === 'string' ? op.class_type : ''
+            if (!classType) throw new BridgeError('VALIDATION_ERROR', 'add operation requires class_type')
+            const created = adapter.createNode(classType)
+            if (!created) {
+              throw new BridgeError('VALIDATION_ERROR', `Unknown ComfyUI node class "${classType}"`)
+            }
+            return { kind: 'add', classType, created, op }
+          }
+          if (op.op === 'remove') {
+            return { kind: 'remove', node: resolveUniqueNode(adapter, op) }
+          }
+          if (op.op === 'update') {
+            return { kind: 'update', node: resolveUniqueNode(adapter, op), op }
+          }
+          throw new BridgeError('VALIDATION_ERROR', `Unsupported edit op: ${String(op.op)}`)
+        })
+
         const results: Array<Record<string, unknown>> = []
         graph.beforeChange?.()
         try {
-          for (const rawOp of params.operations) {
-            const op = rawOp as Record<string, unknown>
-            if (op.op === 'add') {
-              const classType = typeof op.class_type === 'string' ? op.class_type : ''
-              if (!classType) throw new BridgeError('VALIDATION_ERROR', 'add operation requires class_type')
-              const created = adapter.createNode(classType)
-              if (!created) {
-                throw new BridgeError('VALIDATION_ERROR', `Unknown ComfyUI node class "${classType}"`)
-              }
+          for (const item of prepared) {
+            if (item.kind === 'add') {
+              const { created, op, classType } = item
               if (typeof op.title === 'string') created.title = op.title
               if (Array.isArray(op.pos) && op.pos.length === 2) created.pos = [Number(op.pos[0]), Number(op.pos[1])]
               if (Array.isArray(op.size) && op.size.length === 2) created.size = [Number(op.size[0]), Number(op.size[1])]
@@ -430,12 +471,11 @@ export function createCanvasCommandDispatcher(adapter: ComfyAppAdapter) {
               if (typeof op.mode === 'string' && op.mode in NAME_TO_MODE) created.mode = NAME_TO_MODE[op.mode]
               graph.add?.(created)
               results.push({ op: 'add', nodeId: created.id, classType, title: created.title })
-            } else if (op.op === 'remove') {
-              const node = resolveUniqueNode(adapter, op)
-              graph.remove?.(node)
-              results.push({ op: 'remove', nodeId: node.id })
-            } else if (op.op === 'update') {
-              const node = resolveUniqueNode(adapter, op)
+            } else if (item.kind === 'remove') {
+              graph.remove?.(item.node)
+              results.push({ op: 'remove', nodeId: item.node.id })
+            } else {
+              const { node, op } = item
               if (typeof op.title === 'string') node.title = op.title
               if (Array.isArray(op.pos) && op.pos.length === 2) node.pos = [Number(op.pos[0]), Number(op.pos[1])]
               if (Array.isArray(op.size) && op.size.length === 2) node.size = [Number(op.size[0]), Number(op.size[1])]
@@ -444,8 +484,6 @@ export function createCanvasCommandDispatcher(adapter: ComfyAppAdapter) {
               if (typeof op.mode === 'string' && op.mode in NAME_TO_MODE) node.mode = NAME_TO_MODE[op.mode]
               node.setDirtyCanvas?.(true, true)
               results.push({ op: 'update', nodeId: node.id, title: node.title, mode: nodeModeName(node.mode) })
-            } else {
-              throw new BridgeError('VALIDATION_ERROR', `Unsupported edit op: ${String(op.op)}`)
             }
           }
         } finally {
@@ -460,32 +498,52 @@ export function createCanvasCommandDispatcher(adapter: ComfyAppAdapter) {
         if (!Array.isArray(params.operations) || params.operations.length === 0) {
           throw new BridgeError('VALIDATION_ERROR', 'operations must be a non-empty array')
         }
+
+        // Atomic pre-validation before mutating any wire
+        type PreparedWireOp =
+          | { kind: 'connect'; fromNode: LiteGraphNode; fromIdx: number; toNode: LiteGraphNode; toIdx: number }
+          | { kind: 'disconnect'; toNode: LiteGraphNode; toIdx: number }
+
+        const prepared: PreparedWireOp[] = params.operations.map((rawOp) => {
+          const op = rawOp as {
+            op: string
+            from_node_id?: number
+            from_slot?: string | number
+            to_node_id: number
+            to_slot: string | number
+          }
+          const toNode = resolveUniqueNode(adapter, { node_id: op.to_node_id })
+          const toIdx = resolveSlotIndex(toNode.inputs, op.to_slot, 'input')
+          if (op.op === 'connect') {
+            const fromNode = resolveUniqueNode(adapter, { node_id: op.from_node_id })
+            if (op.from_slot === undefined) {
+              throw new BridgeError('VALIDATION_ERROR', 'connect requires from_slot')
+            }
+            const fromIdx = resolveSlotIndex(fromNode.outputs, op.from_slot, 'output')
+            return { kind: 'connect', fromNode, fromIdx, toNode, toIdx }
+          }
+          if (op.op === 'disconnect') {
+            return { kind: 'disconnect', toNode, toIdx }
+          }
+          throw new BridgeError('VALIDATION_ERROR', `Unsupported wire op: ${String(op.op)}`)
+        })
+
         const results: Array<Record<string, unknown>> = []
         graph.beforeChange?.()
         try {
-          for (const rawOp of params.operations) {
-            const op = rawOp as {
-              op: string
-              from_node_id?: number
-              from_slot?: string | number
-              to_node_id: number
-              to_slot: string | number
-            }
-            const toNode = resolveUniqueNode(adapter, { node_id: op.to_node_id })
-            const toIdx = resolveSlotIndex(toNode.inputs, op.to_slot, 'input')
-            if (op.op === 'connect') {
-              const fromNode = resolveUniqueNode(adapter, { node_id: op.from_node_id })
-              if (op.from_slot === undefined) {
-                throw new BridgeError('VALIDATION_ERROR', 'connect requires from_slot')
-              }
-              const fromIdx = resolveSlotIndex(fromNode.outputs, op.from_slot, 'output')
-              fromNode.connect?.(fromIdx, toNode, toIdx)
-              results.push({ op: 'connect', fromNodeId: fromNode.id, fromIdx, toNodeId: toNode.id, toIdx })
-            } else if (op.op === 'disconnect') {
-              toNode.disconnectInput?.(toIdx)
-              results.push({ op: 'disconnect', toNodeId: toNode.id, toIdx })
+          for (const item of prepared) {
+            if (item.kind === 'connect') {
+              item.fromNode.connect?.(item.fromIdx, item.toNode, item.toIdx)
+              results.push({
+                op: 'connect',
+                fromNodeId: item.fromNode.id,
+                fromIdx: item.fromIdx,
+                toNodeId: item.toNode.id,
+                toIdx: item.toIdx
+              })
             } else {
-              throw new BridgeError('VALIDATION_ERROR', `Unsupported wire op: ${String(op.op)}`)
+              item.toNode.disconnectInput?.(item.toIdx)
+              results.push({ op: 'disconnect', toNodeId: item.toNode.id, toIdx: item.toIdx })
             }
           }
         } finally {

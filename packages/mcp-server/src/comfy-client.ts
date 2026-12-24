@@ -3,6 +3,8 @@ import path from 'node:path'
 import { BridgeError } from '@kano-agent-bridge/protocol'
 import type { SecurityGuard } from './security.js'
 
+const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tiff', '.tif'])
+
 export class ComfyApiClient {
   constructor(private readonly guard: SecurityGuard) {}
 
@@ -78,16 +80,44 @@ export class ComfyApiClient {
   async uploadImage(
     baseUrl: string,
     filePath: string,
-    opts: { subfolder?: string; overwrite?: boolean; imageType?: 'input' | 'temp' } = {}
+    opts: {
+      subfolder?: string
+      overwrite?: boolean
+      imageType?: 'input' | 'temp'
+      allowedRoots?: readonly string[]
+    } = {}
   ): Promise<{ name: string; subfolder: string; type: string }> {
-    if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    if (!filePath || typeof filePath !== 'string') {
+      throw new BridgeError('VALIDATION_ERROR', 'file_path is required')
+    }
+    if (opts.allowedRoots && opts.allowedRoots.length > 0) {
+      this.guard.assertPathWithinRoots(filePath, opts.allowedRoots)
+    } else {
+      throw new BridgeError(
+        'PATH_FORBIDDEN',
+        'No allowed upload roots are configured; connect Kano ComfyUI app or set KANO_BRIDGE_UPLOAD_ROOTS'
+      )
+    }
+    const ext = path.extname(filePath).toLowerCase()
+    if (!ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
+      throw new BridgeError(
+        'VALIDATION_ERROR',
+        `Unsupported image extension "${ext || '(none)'}"; only image files (${Array.from(ALLOWED_IMAGE_EXTENSIONS).join(', ')}) may be uploaded`
+      )
+    }
+    if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
       throw new BridgeError('VALIDATION_ERROR', `Image file does not exist: ${filePath}`)
     }
     const buf = fs.readFileSync(filePath)
     const fileName = path.basename(filePath)
     const form = new FormData()
     form.append('image', new Blob([buf]), fileName)
-    if (opts.subfolder) form.append('subfolder', opts.subfolder)
+    if (opts.subfolder) {
+      if (opts.subfolder.includes('..') || path.isAbsolute(opts.subfolder)) {
+        throw new BridgeError('PATH_FORBIDDEN', `Invalid upload subfolder "${opts.subfolder}"`)
+      }
+      form.append('subfolder', opts.subfolder)
+    }
     if (opts.overwrite !== undefined) form.append('overwrite', String(opts.overwrite))
     if (opts.imageType) form.append('type', opts.imageType)
 
@@ -207,6 +237,12 @@ export class ComfyApiClient {
     exists?: boolean
     sizeBytes?: number
   } {
+    if (!filename || filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
+      throw new BridgeError('PATH_FORBIDDEN', `Invalid output filename "${filename}"`)
+    }
+    if (subfolder && (subfolder.includes('..') || path.isAbsolute(subfolder))) {
+      throw new BridgeError('PATH_FORBIDDEN', `Invalid output subfolder "${subfolder}"`)
+    }
     const viewUrl = this.buildUrl(baseUrl, '/view', {
       filename,
       subfolder: subfolder || undefined,

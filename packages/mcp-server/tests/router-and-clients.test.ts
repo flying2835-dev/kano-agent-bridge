@@ -94,11 +94,11 @@ describe('Task 4: ComfyUI API client, market search, and 32-tool router', () => 
     expect(info.totalMatched).toBe(1)
     expect(info.nodes[0]?.className).toBe('KSampler')
 
-    // Multipart upload
+    // Multipart upload within allowed root
     const tmpImg = path.join(os.tmpdir(), `kano-upload-${Date.now()}.png`)
     fs.writeFileSync(tmpImg, Buffer.from('fakepngbytes'))
     tempPaths.push(tmpImg)
-    const uploadRes = await client.uploadImage(mockComfy.url, tmpImg)
+    const uploadRes = await client.uploadImage(mockComfy.url, tmpImg, { allowedRoots: [os.tmpdir()] })
     expect(uploadRes.name).toBe('ref.png')
     expect(receivedUpload).toContain('filename=')
     expect(receivedUpload).toContain('fakepngbytes')

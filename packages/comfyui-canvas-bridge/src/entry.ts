@@ -93,8 +93,39 @@ function buildComfyAdapter(app: ComfyGlobalApp, api: ComfyGlobalApi | null): {
       if (typeof app.queuePrompt !== 'function') {
         throw new Error('ComfyUI app.queuePrompt is unavailable')
       }
-      const res = (await app.queuePrompt(0, batchCount)) as { prompt_id?: string; error?: unknown } | undefined
-      return { promptId: res?.prompt_id, error: res?.error }
+      // Capture prompt_id even when ComfyUI's frontend app.queuePrompt() returns boolean/void
+      let capturedPromptId: string | undefined
+      const captureHandler = (ev: { detail?: unknown }) => {
+        const d = ev.detail as { prompt_id?: string } | undefined
+        if (d?.prompt_id) capturedPromptId = d.prompt_id
+      }
+      api?.addEventListener?.('promptQueued', captureHandler)
+      api?.addEventListener?.('execution_start', captureHandler)
+      const res = (await app.queuePrompt(0, batchCount)) as { prompt_id?: string; error?: unknown } | boolean | undefined
+      if (typeof res === 'object' && res !== null && res.prompt_id) {
+        capturedPromptId = res.prompt_id
+      }
+      if (!capturedPromptId) {
+        // Fallback: inspect /queue for the most recently queued prompt_id
+        try {
+          const qResp = await fetch('/queue', { cache: 'no-store' })
+          if (qResp.ok) {
+            const qJson = (await qResp.json()) as { queue_running?: unknown[][]; queue_pending?: unknown[][] }
+            const latest =
+              qJson.queue_pending?.[qJson.queue_pending.length - 1] ??
+              qJson.queue_running?.[qJson.queue_running.length - 1]
+            if (Array.isArray(latest) && typeof latest[1] === 'string') {
+              capturedPromptId = latest[1]
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return {
+        promptId: capturedPromptId,
+        error: typeof res === 'object' && res !== null ? res.error : undefined
+      }
     },
     interrupt: async () => {
       if (api?.interrupt) {

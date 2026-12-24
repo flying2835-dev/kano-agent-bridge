@@ -7,8 +7,13 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
-import { PROTOCOL_VERSION } from '@kano-agent-bridge/protocol'
-import { saveBridgeConfigAtomic, type BridgeRuntimeConfig } from './config.js'
+import {
+  CORE_TOOL_CATALOG,
+  PROTOCOL_VERSION,
+  serializeBridgeError,
+  BridgeError
+} from '@kano-agent-bridge/protocol'
+import { loadBridgeConfig, saveBridgeConfigAtomic, type BridgeRuntimeConfig } from './config.js'
 
 export interface EnsureDaemonOptions {
   spawnDaemon?: () => Promise<void>
@@ -121,7 +126,8 @@ export async function ensureDaemonRunning(
         return { baseUrl }
       }
 
-      if (config.paired) {
+      // Only persist env tokens if config.json does not already exist (prevents old stdio env from clobbering rotated tokens)
+      if (config.paired && !fs.existsSync(config.configPath)) {
         saveBridgeConfigAtomic(config)
       }
 
@@ -149,36 +155,96 @@ export async function ensureDaemonRunning(
 
 export async function runStdioProxy(config: BridgeRuntimeConfig): Promise<void> {
   const { baseUrl } = await ensureDaemonRunning(config)
-  const headers: Record<string, string> = {
-    'X-Agent-Client': process.env.KANO_AGENT_CLIENT_NAME?.trim() || 'stdio-mcp-agent'
-  }
-  if (config.masterToken) {
-    headers.Authorization = `Bearer ${config.masterToken}`
-  }
 
-  const upstreamTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-    requestInit: { headers }
-  })
-  const upstreamClient = new Client({
-    name: headers['X-Agent-Client'] ?? 'stdio-mcp-agent',
-    version: PROTOCOL_VERSION
-  })
-  await upstreamClient.connect(upstreamTransport)
+  let upstreamClient: Client | null = null
+  let upstreamTransport: StreamableHTTPClientTransport | null = null
 
   const stdioServer = new Server(
     { name: 'kano-agent-bridge-stdio-proxy', version: PROTOCOL_VERSION },
     { capabilities: { tools: {} } }
   )
 
+  async function getConnectedUpstream(): Promise<Client> {
+    if (upstreamClient) return upstreamClient
+    // Reload latest config.json in case Kano paired or rotated tokens since stdio launched
+    const freshCfg = loadBridgeConfig([], {
+      ...process.env,
+      KANO_BRIDGE_CONFIG_DIR: config.configDir,
+      KANO_BRIDGE_PORT: String(config.port)
+    })
+    const activeToken = freshCfg.masterToken || config.masterToken
+    const clientName =
+      stdioServer.getClientVersion()?.name?.trim() ||
+      process.env.KANO_AGENT_CLIENT_NAME?.trim() ||
+      'stdio-mcp-agent'
+
+    const headers: Record<string, string> = {
+      'X-Agent-Client': clientName,
+      ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {})
+    }
+
+    const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+      requestInit: { headers }
+    })
+    const client = new Client({ name: clientName, version: PROTOCOL_VERSION })
+    await client.connect(transport)
+    upstreamTransport = transport
+    upstreamClient = client
+    return client
+  }
+
   stdioServer.setRequestHandler(ListToolsRequestSchema, async () => {
-    return await upstreamClient.listTools()
+    try {
+      const client = await getConnectedUpstream()
+      return await client.listTools()
+    } catch {
+      // Daemon unpaired/not yet paired: still expose static 32-tool catalog so MCP client stays connected cleanly
+      return {
+        tools: CORE_TOOL_CATALOG.map((t) => ({
+          name: t.name,
+          description: t.description,
+          inputSchema: t.inputSchema
+        }))
+      }
+    }
   })
 
   stdioServer.setRequestHandler(CallToolRequestSchema, async (request) => {
-    return await upstreamClient.callTool({
-      name: request.params.name,
-      arguments: request.params.arguments
-    })
+    try {
+      const client = await getConnectedUpstream()
+      return await client.callTool({
+        name: request.params.name,
+        arguments: request.params.arguments
+      })
+    } catch (err) {
+      upstreamClient = null
+      upstreamTransport = null
+      const health = await probeHealth(baseUrl)
+      if (health && health.paired === false) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                serializeBridgeError(
+                  new BridgeError(
+                    'BRIDGE_UNPAIRED',
+                    'Bridge daemon is unpaired. Open Kano -> Agent Bridge -> Connect Agents and start the bridge with Kano tokens once to pair.'
+                  )
+                ),
+                null,
+                2
+              )
+            }
+          ]
+        }
+      }
+      return {
+        isError: true,
+        content: [{ type: 'text', text: JSON.stringify(serializeBridgeError(err), null, 2) }]
+      }
+    }
   })
 
   const stdioTransport = new StdioServerTransport()
@@ -186,12 +252,12 @@ export async function runStdioProxy(config: BridgeRuntimeConfig): Promise<void> 
 
   const shutdown = async () => {
     try {
-      await upstreamTransport.terminateSession()
+      await upstreamTransport?.terminateSession()
     } catch {
       // ignore
     }
     try {
-      await upstreamClient.close()
+      await upstreamClient?.close()
       await stdioServer.close()
     } catch {
       // ignore

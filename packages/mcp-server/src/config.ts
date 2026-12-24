@@ -13,6 +13,7 @@ export interface BridgeRuntimeConfig {
   allowNoAuth: boolean
   allowHeadlessWithoutKano: boolean
   trustedComfyHosts: string[]
+  allowedUploadRoots: string[]
   configDir: string
   configPath: string
   pid?: number
@@ -86,15 +87,13 @@ export function loadBridgeConfig(
   let masterToken = cliMaster || envMaster || persisted.masterToken || ''
   let canvasToken = cliCanvas || envCanvas || persisted.canvasToken || ''
 
-  // Enforce SSOT: only auto-mint tokens if standalone/headless mode explicitly requested.
-  if (!masterToken && standalone) {
-    masterToken = generateSecureToken()
-  }
-  if (!canvasToken && (standalone || Boolean(masterToken))) {
-    canvasToken = masterToken && !persisted.canvasToken ? generateSecureToken() : ''
+  // Enforce strict SSOT: ONLY auto-mint tokens when standalone/headless mode is explicitly requested.
+  if (standalone) {
+    if (!masterToken) masterToken = generateSecureToken()
+    if (!canvasToken || canvasToken === masterToken) canvasToken = generateSecureToken()
   }
 
-  const paired = Boolean(masterToken && canvasToken)
+  const paired = Boolean(masterToken && canvasToken && masterToken !== canvasToken)
 
   const envTrusted = (env.KANO_BRIDGE_TRUSTED_COMFY_HOSTS ?? '')
     .split(',')
@@ -103,6 +102,10 @@ export function loadBridgeConfig(
   const trustedComfyHosts = Array.from(
     new Set([...(persisted.trustedComfyHosts ?? []), ...envTrusted])
   )
+  const allowedUploadRoots = (env.KANO_BRIDGE_UPLOAD_ROOTS ?? '')
+    .split(path.delimiter)
+    .map((s) => s.trim())
+    .filter(Boolean)
 
   return {
     port: safePort,
@@ -113,6 +116,7 @@ export function loadBridgeConfig(
     allowNoAuth,
     allowHeadlessWithoutKano,
     trustedComfyHosts,
+    allowedUploadRoots,
     configDir,
     configPath,
     pid: persisted.pid,

@@ -310,4 +310,60 @@ describe('ComfyUI canvas graph operations', () => {
     })
     expect(n1.connect).toHaveBeenCalledWith(0, n2, 0)
   })
+
+  it('test_review_fix_10_11_nan_pagination_atomic_edit_wire_and_ambiguous_click', async () => {
+    const domRoot = document.createElement('div')
+    const b1 = document.createElement('button')
+    b1.textContent = '应用预设'
+    const b2 = document.createElement('button')
+    b2.textContent = '应用预设'
+    domRoot.append(b1, b2)
+
+    const n1 = createMockNode({
+      id: 1,
+      type: 'UIL86Task',
+      title: 'Panel',
+      widgets: [{ name: 'nav', type: 'dom', value: null, element: domRoot }],
+      outputs: [{ name: 'MODEL', type: 'MODEL' }]
+    })
+    const n2 = createMockNode({
+      id: 2,
+      type: 'KSampler',
+      title: 'Sampler',
+      inputs: [{ name: 'model', type: 'MODEL' }]
+    })
+    const { adapter } = createMockAdapter([n1, n2])
+    const dispatch = createCanvasCommandDispatcher(adapter)
+
+    // #10: NaN limit/offset must not yield empty slice
+    const outline = (await dispatch('canvas_outline', { limit: 'abc', offset: 'xyz' })) as { nodes: unknown[] }
+    expect(outline.nodes).toHaveLength(2)
+
+    // #11a: canvas_edit_nodes validates all ops before mutating (2nd op invalid -> 1st op NOT applied)
+    await expect(
+      dispatch('canvas_edit_nodes', {
+        operations: [
+          { op: 'update', node_id: 2, title: 'MutatedBeforeFail' },
+          { op: 'update', node_id: 999, title: 'Missing' }
+        ]
+      })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    expect(n2.title).toBe('Sampler')
+
+    // #11b: canvas_wire validates all ops before mutating
+    await expect(
+      dispatch('canvas_wire', {
+        operations: [
+          { op: 'connect', from_node_id: 1, from_slot: 'MODEL', to_node_id: 2, to_slot: 'model' },
+          { op: 'connect', from_node_id: 1, from_slot: 'NOPE', to_node_id: 2, to_slot: 'model' }
+        ]
+      })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    expect(n1.connect).not.toHaveBeenCalled()
+
+    // #11c: canvas_click_control rejects ambiguous duplicate label without explicit index
+    await expect(
+      dispatch('canvas_click_control', { node_id: 1, label: '应用预设' })
+    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+  })
 })

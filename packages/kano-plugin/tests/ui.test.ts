@@ -58,6 +58,7 @@ function setupRuntime() {
     probeHealth: vi.fn(async () => ({ ok: true, paired: true })),
     rotateTokensAndSync: vi.fn(async () => {
       await store.rotateTokens()
+      return { revokedOnDaemon: true, syncedCanvases: 1 }
     })
   }
   return { mock, store, client, vfs }

@@ -128,7 +128,13 @@ export async function startBridgeServer(config: BridgeRuntimeConfig): Promise<Ru
   const kanoHub = new KanoHub({
     onStateChanged: (snapshot) => {
       if (typeof snapshot.allowNoAuth === 'boolean') {
-        guard.setAllowNoAuth(snapshot.allowNoAuth || config.allowNoAuth)
+        const effective = snapshot.allowNoAuth || config.allowNoAuth
+        if (effective && !guard.isAllowNoAuth()) {
+          console.warn(
+            '[SECURITY WARNING] allowNoAuth dynamically enabled via Kano settings (Host/Origin/Content-Type/Pause protections remain active).'
+          )
+        }
+        guard.setAllowNoAuth(effective)
       }
     }
   })
@@ -139,7 +145,14 @@ export async function startBridgeServer(config: BridgeRuntimeConfig): Promise<Ru
 
   const comfyClient = new ComfyApiClient(guard)
   const marketClient = new MarketSearchClient()
-  const router = new ToolRouter({ guard, kanoHub, canvasHub, comfyClient, marketClient })
+  const router = new ToolRouter({
+    guard,
+    kanoHub,
+    canvasHub,
+    comfyClient,
+    marketClient,
+    allowedUploadRoots: config.allowedUploadRoots
+  })
   const mcpHandler = new McpHttpHandler(router)
 
   const kanoWss = new WebSocketServer({ noServer: true, maxPayload: MAX_KANO_WS_BYTES })
@@ -211,8 +224,9 @@ export async function startBridgeServer(config: BridgeRuntimeConfig): Promise<Ru
         return
       }
 
-      // All MCP & universal API endpoints require master auth (unless allowNoAuth enabled)
+      // All MCP & universal API endpoints enforce loopback-or-empty Origin (anti-CSRF) + master auth
       if (pathname === '/mcp' || pathname.startsWith('/api/v1/')) {
+        guard.assertValidCanvasOrigin(req.headers.origin)
         guard.assertMasterAuth(req.headers)
       }
 
@@ -260,6 +274,14 @@ export async function startBridgeServer(config: BridgeRuntimeConfig): Promise<Ru
 
       const toolMatch = /^\/api\/v1\/tools\/([a-zA-Z0-9_-]+)$/.exec(pathname)
       if (toolMatch && req.method === 'POST') {
+        const contentType = String(req.headers['content-type'] ?? '').toLowerCase()
+        if (contentType && !contentType.includes('application/json')) {
+          sendJson(res, 415, {
+            ok: false,
+            error: { code: 'VALIDATION_ERROR', message: 'Content-Type must be application/json' }
+          })
+          return
+        }
         const toolName = toolMatch[1]!
         const body = (await readJsonBody(req)) as Record<string, unknown> | undefined
         const clientHeader = req.headers['x-agent-client']
@@ -293,7 +315,13 @@ export async function startBridgeServer(config: BridgeRuntimeConfig): Promise<Ru
       return
     }
 
-    const reqUrl = new URL(req.url ?? '/', `http://127.0.0.1:${actualPort || 19527}`)
+    let reqUrl: URL
+    try {
+      reqUrl = new URL(req.url ?? '/', `http://127.0.0.1:${actualPort || 19527}`)
+    } catch {
+      rejectUpgrade(socket, 400, 'Bad Request')
+      return
+    }
     if (reqUrl.pathname === '/bridge/kano') {
       try {
         guard.assertMasterAuth(req.headers, { requireStrictAuth: true })

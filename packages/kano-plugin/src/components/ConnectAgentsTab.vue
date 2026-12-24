@@ -35,8 +35,12 @@ async function copy(text: string, label: string) {
 async function handleRotateTokens() {
   rotating.value = true
   try {
-    await client.rotateTokensAndSync()
-    props.api.ui.toast.warning('Token 已重置', '旧 Token 已作废，请重新复制配置更新外部 Agent')
+    const res = await client.rotateTokensAndSync()
+    if (res.warning) {
+      props.api.ui.toast.warning('Token 已更新（需重启桥接服务作废旧 Token）', res.warning)
+    } else {
+      props.api.ui.toast.warning('Token 已重置', '旧 Token 已作废，请重新复制配置更新外部 Agent')
+    }
   } catch (err) {
     props.api.ui.toast.exception('重置 Token 失败', err)
   } finally {
