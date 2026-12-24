@@ -93,6 +93,19 @@ export function generateAgentConfigs(input: AgentConfigInput): AgentConfigBundle
       ? `$env:KANO_BRIDGE_PORT='${port}'; $env:KANO_BRIDGE_TOKEN='${masterToken}'; $env:KANO_BRIDGE_CANVAS_TOKEN='${canvasToken}'; node "${cliPath}"`
       : `$env:KANO_BRIDGE_PORT='${port}'; $env:KANO_BRIDGE_TOKEN='${masterToken}'; $env:KANO_BRIDGE_CANVAS_TOKEN='${canvasToken}'; npx.cmd -y kano-agent-bridge-mcp`
 
+  const antigravityHttpJson = JSON.stringify(
+    {
+      mcpServers: {
+        'kano-agent-bridge': {
+          serverUrl: mcpUrl,
+          ...(Object.keys(httpHeaders).length > 0 ? { headers: httpHeaders } : {})
+        }
+      }
+    },
+    null,
+    2
+  )
+
   const mcpHttpJson = JSON.stringify(
     {
       mcpServers: {
@@ -153,9 +166,9 @@ export function generateAgentConfigs(input: AgentConfigInput): AgentConfigBundle
     {
       mcpServers: {
         'kano-agent-bridge': {
-          type: 'streamable-http',
+          type: 'streamableHttp',
           url: mcpUrl,
-          ...(Object.keys(httpHeaders).length > 0 ? { headers: httpHeaders } : {})
+          ...(Object.keys(httpHeaders).length > 0 ? { staticHeaders: httpHeaders } : {})
         }
       }
     },
@@ -183,7 +196,7 @@ export function generateAgentConfigs(input: AgentConfigInput): AgentConfigBundle
     },
     antigravity: {
       label: 'Antigravity (mcp_config.json)',
-      httpSnippet: mcpHttpJson,
+      httpSnippet: antigravityHttpJson,
       stdioSnippet: mcpStdioJson
     },
     deepseek_dsh: {
