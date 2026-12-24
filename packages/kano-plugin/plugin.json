@@ -1,0 +1,57 @@
+{
+  "$schema": "./node_modules/@syncshio/kano-plugin-sdk/src/schemas/plugin-manifest.schema.json",
+  "manifestVersion": 1,
+  "id": "agent-bridge",
+  "name": "Agent Bridge",
+  "version": "0.1.0",
+  "description": "让 Antigravity、DeepSeek (dsh)、WorkBuddy 或任意支持 MCP / HTTP Tool API 的外部 AI Agent 安全连接并操控 Kano 启动器与 ComfyUI 活画布。",
+  "author": "flying",
+  "keywords": [
+    "kano-plugin",
+    "mcp",
+    "agent",
+    "comfyui"
+  ],
+  "engines": {
+    "kano": "^1.0.5",
+    "pluginSdk": "^1.5.0"
+  },
+  "runtime": {
+    "entry": "./dist/entry.js",
+    "style": "./dist/style.css"
+  },
+  "permissions": {
+    "storage": true,
+    "http": true,
+    "fs": [
+      "read",
+      "write"
+    ],
+    "git": true,
+    "python": true,
+    "launchPipeline": true,
+    "systemMetrics": true,
+    "gallery": true,
+    "shell": [
+      "openExternal",
+      "openFolder",
+      "showItemInFolder"
+    ]
+  },
+  "settings": [
+    {
+      "id": "bridgePort",
+      "label": "本地桥接端口",
+      "description": "本地 MCP Bridge 监听的回环端口（默认 19527，仅监听 127.0.0.1）",
+      "type": "number",
+      "default": 19527
+    },
+    {
+      "id": "allowNoAuth",
+      "label": "允许本机无 Token 访问（不推荐）",
+      "description": "仅对不支持自定义 Header 的本机客户端生效，Host/Origin/暂停开关与高危确认门控依然生效",
+      "type": "boolean",
+      "default": false
+    }
+  ]
+}
