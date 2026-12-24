@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+*.tgz
+.superpowers/
+.DS_Store
+*.log
+packages/comfyui-canvas-bridge/web/
+packages/comfyui-canvas-bridge/bridge_config.json
+packages/comfyui-canvas-bridge/manifest.json
