@@ -1,0 +1,259 @@
+import type { PluginApi } from '@syncshio/kano-plugin-sdk'
+import {
+  serializeBridgeError,
+  type ActivityLogEntry,
+  type CanvasRegistration,
+  type ConnectedAgentInfo,
+  type InvokeRequest,
+  type KanoStateSnapshot
+} from '@kano-agent-bridge/protocol'
+import type { BridgeStore } from '../state/bridge-store.js'
+import { collectKanoAppsWithPaths, executeKanoTool } from './kano-executors.js'
+import { syncCanvasBridgeConfig } from './canvas-installer.js'
+
+export interface KanoBridgeClientHandle {
+  stop(): void
+  reconnectNow(): void
+  pushStateNow(): Promise<void>
+  probeHealth(): Promise<{ ok: boolean; paired?: boolean }>
+  rotateTokensAndSync(): Promise<void>
+}
+
+export function startKanoBridgeClient(api: PluginApi, store: BridgeStore): KanoBridgeClientHandle {
+  let stopped = false
+  let currentAbort: AbortController | null = null
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  let stateTimer: ReturnType<typeof setInterval> | null = null
+  let backoffMs = 1000
+
+  function baseUrl(): string {
+    return `http://127.0.0.1:${store.state.port}`
+  }
+
+  function wsUrl(): string {
+    return `ws://127.0.0.1:${store.state.port}/bridge/kano`
+  }
+
+  function authHeaders(token = store.state.masterToken): Record<string, string> {
+    return { Authorization: `Bearer ${token}` }
+  }
+
+  async function buildStateSnapshot(): Promise<KanoStateSnapshot> {
+    return {
+      kanoVersion: api.meta.getKanoVersion(),
+      pluginVersion: api.meta.getPluginVersion(),
+      paused: store.state.paused,
+      allowNoAuth: store.state.allowNoAuth,
+      policy: { ...store.state.policy },
+      apps: await collectKanoAppsWithPaths(api),
+      launchOverrides: { ...store.state.launchOverrides },
+      customTools: store.listCustomTools(),
+      updatedAt: new Date().toISOString()
+    }
+  }
+
+  async function pushStateNow(): Promise<void> {
+    if (stopped || !store.state.masterToken) return
+    try {
+      const resp = await api.http.postJson(`${baseUrl()}/bridge/kano/state`, await buildStateSnapshot(), {
+        headers: authHeaders(),
+        timeout: 5
+      })
+      if (resp.status_code >= 200 && resp.status_code < 300 && resp.body) {
+        const data = JSON.parse(resp.body) as {
+          canvases?: CanvasRegistration[]
+          connectedAgents?: ConnectedAgentInfo[]
+          recentActivity?: ActivityLogEntry[]
+        }
+        if (Array.isArray(data.canvases)) store.state.canvases = data.canvases
+        if (Array.isArray(data.connectedAgents)) store.state.connectedAgents = data.connectedAgents
+        if (Array.isArray(data.recentActivity) && data.recentActivity.length > 0) {
+          store.state.activityLog = data.recentActivity
+        }
+      }
+    } catch {
+      // Non-fatal; reconnect loop handles offline daemon
+    }
+  }
+
+  async function handleIncomingCommand(rawText: string): Promise<void> {
+    let msg: InvokeRequest
+    try {
+      msg = JSON.parse(rawText) as InvokeRequest
+    } catch {
+      return
+    }
+    if (msg.type !== 'invoke' || !msg.requestId || !msg.tool) return
+
+    const started = Date.now()
+    store.state.workingCount += 1
+    try {
+      const result = await executeKanoTool(api, store, msg.tool, msg.params ?? {}, msg.caller)
+      store.recordActivity({
+        id: msg.requestId,
+        timestamp: new Date().toISOString(),
+        caller: msg.caller,
+        tool: msg.tool,
+        summary: msg.tool,
+        ok: true,
+        durationMs: Date.now() - started
+      })
+      await api.http.postJson(
+        `${baseUrl()}/bridge/kano/reply`,
+        { type: 'reply', requestId: msg.requestId, ok: true, result },
+        { headers: authHeaders(), timeout: 10 }
+      )
+    } catch (err) {
+      const serialized = serializeBridgeError(err)
+      store.recordActivity({
+        id: msg.requestId,
+        timestamp: new Date().toISOString(),
+        caller: msg.caller,
+        tool: msg.tool,
+        summary: msg.tool,
+        ok: false,
+        durationMs: Date.now() - started,
+        errorCode: serialized.code,
+        errorMessage: serialized.message
+      })
+      await api.http
+        .postJson(
+          `${baseUrl()}/bridge/kano/reply`,
+          { type: 'reply', requestId: msg.requestId, ok: false, error: serialized },
+          { headers: authHeaders(), timeout: 10 }
+        )
+        .catch(() => {})
+    } finally {
+      store.state.workingCount = Math.max(0, store.state.workingCount - 1)
+    }
+  }
+
+  function scheduleReconnect(): void {
+    if (stopped || reconnectTimer) return
+    const wait = backoffMs
+    backoffMs = Math.min(15000, Math.round(backoffMs * 1.6))
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null
+      void connectLoop()
+    }, wait)
+  }
+
+  async function connectLoop(): Promise<void> {
+    if (stopped || !store.state.masterToken) return
+    currentAbort?.abort()
+    const abort = new AbortController()
+    currentAbort = abort
+
+    try {
+      await api.http.websocket(
+        {
+          url: wsUrl(),
+          headers: authHeaders(),
+          timeout: 10
+        },
+        {
+          onOpen: () => {
+            backoffMs = 1000
+            store.state.bridgeConnected = true
+            store.state.lastError = null
+            void pushStateNow()
+          },
+          onText: (data) => {
+            void handleIncomingCommand(data)
+          },
+          onClose: () => {
+            store.state.bridgeConnected = false
+          },
+          onError: (err) => {
+            store.state.bridgeConnected = false
+            store.state.lastError = err.message
+          }
+        },
+        abort.signal
+      )
+    } catch (err) {
+      store.state.bridgeConnected = false
+      if (!abort.signal.aborted) {
+        store.state.lastError = err instanceof Error ? err.message : String(err)
+      }
+    }
+
+    store.state.bridgeConnected = false
+    if (!stopped && !abort.signal.aborted) {
+      scheduleReconnect()
+    }
+  }
+
+  async function probeHealth(): Promise<{ ok: boolean; paired?: boolean }> {
+    try {
+      const resp = await api.http.get(`${baseUrl()}/api/v1/health`, { timeout: 3 })
+      if (resp.status_code >= 200 && resp.status_code < 300) {
+        const parsed = JSON.parse(resp.body) as { ok?: boolean; paired?: boolean }
+        return { ok: Boolean(parsed.ok), paired: parsed.paired }
+      }
+      return { ok: false }
+    } catch {
+      return { ok: false }
+    }
+  }
+
+  async function rotateTokensAndSync(): Promise<void> {
+    const { oldMasterToken, masterToken, canvasToken } = await store.rotateTokens()
+    // Notify running bridge authenticated with OLD masterToken so old tokens are revoked immediately
+    try {
+      await api.http.postJson(
+        `${baseUrl()}/bridge/kano/rotate-tokens`,
+        { masterToken, canvasToken },
+        { headers: authHeaders(oldMasterToken), timeout: 5 }
+      )
+    } catch {
+      // Bridge may be offline; new tokens are persisted in SSOT storage and ready for next start
+    }
+    await syncCanvasBridgeConfig(api, store)
+    reconnectNow()
+  }
+
+  function reconnectNow(): void {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+    backoffMs = 1000
+    currentAbort?.abort()
+    if (!stopped) {
+      void connectLoop()
+    }
+  }
+
+  function stop(): void {
+    stopped = true
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer)
+      reconnectTimer = null
+    }
+    if (stateTimer) {
+      clearInterval(stateTimer)
+      stateTimer = null
+    }
+    currentAbort?.abort()
+    currentAbort = null
+    store.state.bridgeConnected = false
+  }
+
+  stateTimer = setInterval(() => {
+    if (store.state.bridgeConnected) {
+      void pushStateNow()
+    }
+  }, 5000)
+
+  api.onDispose(() => stop())
+  void connectLoop()
+
+  return {
+    stop,
+    reconnectNow,
+    pushStateNow,
+    probeHealth,
+    rotateTokensAndSync
+  }
+}
