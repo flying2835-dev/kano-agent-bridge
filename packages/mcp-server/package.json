@@ -1,0 +1,29 @@
+{
+  "name": "kano-agent-bridge-mcp",
+  "version": "0.1.0",
+  "description": "Local MCP Streamable HTTP, stdio proxy, and universal HTTP tool bridge daemon for Kano Agent Bridge",
+  "author": "flying",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "kano-agent-bridge-mcp": "./dist/cli.js"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@kano-agent-bridge/protocol": "*",
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "ws": "^8.18.0",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/ws": "^8.18.1"
+  }
+}

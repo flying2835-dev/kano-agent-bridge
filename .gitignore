@@ -5,6 +5,8 @@ coverage/
 .superpowers/
 .DS_Store
 *.log
+__pycache__/
+*.pyc
 packages/comfyui-canvas-bridge/web/
 packages/comfyui-canvas-bridge/bridge_config.json
 packages/comfyui-canvas-bridge/manifest.json
