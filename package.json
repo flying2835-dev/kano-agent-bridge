@@ -4,6 +4,11 @@
   "version": "0.1.0",
   "author": "flying",
   "license": "MIT",
+  "homepage": "https://github.com/flying2835-dev/kano-agent-bridge",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/flying2835-dev/kano-agent-bridge.git"
+  },
   "type": "module",
   "workspaces": [
     "packages/*"

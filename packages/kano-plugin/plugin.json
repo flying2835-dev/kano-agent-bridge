@@ -6,6 +6,7 @@
   "version": "0.1.0",
   "description": "让 Antigravity、DeepSeek (dsh)、WorkBuddy 或任意支持 MCP / HTTP Tool API 的外部 AI Agent 安全连接并操控 Kano 启动器与 ComfyUI 活画布。",
   "author": "flying",
+  "homepage": "https://github.com/flying2835-dev/kano-agent-bridge",
   "keywords": [
     "kano-plugin",
     "mcp",

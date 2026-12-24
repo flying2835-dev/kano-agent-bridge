@@ -4,6 +4,12 @@
   "description": "Shared protocol, 32-tool catalog, security types, and agent config templates for Kano Agent Bridge",
   "author": "flying",
   "license": "MIT",
+  "homepage": "https://github.com/flying2835-dev/kano-agent-bridge",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/flying2835-dev/kano-agent-bridge.git",
+    "directory": "packages/protocol"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

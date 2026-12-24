@@ -4,6 +4,12 @@
   "description": "Connect Antigravity, DeepSeek Harness (dsh), WorkBuddy, or any external MCP/HTTP AI agent to control Kano and ComfyUI live canvas.",
   "author": "flying",
   "license": "MIT",
+  "homepage": "https://github.com/flying2835-dev/kano-agent-bridge",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/flying2835-dev/kano-agent-bridge.git",
+    "directory": "packages/kano-plugin"
+  },
   "type": "module",
   "keywords": [
     "kano-plugin",

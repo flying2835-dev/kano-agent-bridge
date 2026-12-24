@@ -4,6 +4,12 @@
   "description": "Local MCP Streamable HTTP, stdio proxy, and universal HTTP tool bridge daemon for Kano Agent Bridge",
   "author": "flying",
   "license": "MIT",
+  "homepage": "https://github.com/flying2835-dev/kano-agent-bridge",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/flying2835-dev/kano-agent-bridge.git",
+    "directory": "packages/mcp-server"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
