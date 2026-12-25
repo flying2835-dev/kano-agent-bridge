@@ -1,5 +1,5 @@
 import { defineService, type PluginSubscriptionToken } from '@syncshio/kano-plugin-sdk'
-import type { CustomPluginToolDef } from '@kano-agent-bridge/protocol'
+import type { CustomPluginToolDef } from 'kano-agent-bridge-protocol'
 import type { BridgeStore, CustomToolHandler } from '../state/bridge-store.js'
 
 export interface AgentBridgeService {

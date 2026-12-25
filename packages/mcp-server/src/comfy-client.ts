@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { BridgeError } from '@kano-agent-bridge/protocol'
+import { BridgeError } from 'kano-agent-bridge-protocol'
 import type { SecurityGuard } from './security.js'
 
 const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tiff', '.tif'])

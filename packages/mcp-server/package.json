@@ -7,23 +7,25 @@
   "homepage": "https://github.com/flying2835-dev/kano-agent-bridge",
   "repository": {
     "type": "git",
-    "url": "https://github.com/flying2835-dev/kano-agent-bridge.git",
+    "url": "git+https://github.com/flying2835-dev/kano-agent-bridge.git",
     "directory": "packages/mcp-server"
   },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "kano-agent-bridge-mcp": "./dist/cli.js"
+    "kano-agent-bridge-mcp": "dist/cli.js"
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
-    "@kano-agent-bridge/protocol": "*",
+    "kano-agent-bridge-protocol": "^0.1.0",
     "@modelcontextprotocol/sdk": "^1.25.0",
     "ws": "^8.18.0",
     "zod": "^4.0.0"

@@ -3,7 +3,7 @@ import {
   BridgeError,
   PROTOCOL_VERSION,
   buildCanvasBridgeConfig
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 import initPySource from '../../../comfyui-canvas-bridge/__init__.py?raw'
 import canvasJsSource from '../../../comfyui-canvas-bridge/web/kano_agent_canvas.js?raw'
 import type { BridgeStore } from '../state/bridge-store.js'

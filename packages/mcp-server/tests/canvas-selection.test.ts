@@ -4,7 +4,7 @@ import {
   BridgeError,
   DEFAULT_POLICY_CONFIG,
   type CanvasSelectionPolicy
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 import { CanvasHub } from '../src/canvas-hub.js'
 import { KanoHub } from '../src/kano-hub.js'
 import { SecurityGuard } from '../src/security.js'

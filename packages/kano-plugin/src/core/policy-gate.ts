@@ -5,7 +5,7 @@ import {
   isToolMutating,
   type CallerInfo,
   type PolicyCategory
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 import type { BridgeStore } from '../state/bridge-store.js'
 
 const CATEGORY_LABELS: Record<PolicyCategory, string> = {

@@ -1,4 +1,4 @@
-import { BridgeError, type CanvasOpenWorkflowTab } from '@kano-agent-bridge/protocol'
+import { BridgeError, type CanvasOpenWorkflowTab } from 'kano-agent-bridge-protocol'
 
 export interface ComfyWorkflowTabLike {
   path?: string

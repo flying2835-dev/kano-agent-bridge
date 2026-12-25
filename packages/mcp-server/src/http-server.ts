@@ -9,7 +9,7 @@ import {
   toOpenApiSpec,
   type InvokeReply,
   type KanoStateSnapshot
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 import { saveBridgeConfigAtomic, type BridgeRuntimeConfig } from './config.js'
 import { SecurityGuard } from './security.js'
 import { KanoHub } from './kano-hub.js'

@@ -252,7 +252,7 @@ node scripts/verify-e2e.mjs
 
 ### 仓库结构
 
-- `packages/protocol` (`@kano-agent-bridge/protocol`)：零依赖共享协议、32 个工具 Schema、OpenAPI/OpenAI 导出器、多画布目标 ID 与选择策略、多 Agent 模板生成器
+- `packages/protocol` (`kano-agent-bridge-protocol`)：零依赖共享协议、32 个工具 Schema、OpenAPI/OpenAI 导出器、多画布目标 ID 与选择策略、多 Agent 模板生成器
 - `packages/comfyui-canvas-bridge` (`kano-agent-canvas`)：ComfyUI 自定义节点扩展（Python 回环配置路由 + Vite 单文件前端脚本，支持 Nodes 2.0、DOM 控件、多标签自动切换与串行队列）
 - `packages/mcp-server` (`kano-agent-bridge-mcp`)：本地 MCP Streamable HTTP / `--stdio` 锁收敛代理 / 通用 REST & OpenAPI 守护进程与安全网关
 - `packages/kano-plugin` (`kano-plugin-agent-bridge`)：Kano 桌面端 Vue 3 插件（SSOT 双 Token、多画布授权界面、权限策略、启动参数覆盖、画布桥一键部署）

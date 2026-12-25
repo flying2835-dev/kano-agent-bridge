@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { PluginApi } from '@syncshio/kano-plugin-sdk'
-import { generateAgentConfigs } from '@kano-agent-bridge/protocol'
+import { generateAgentConfigs } from 'kano-agent-bridge-protocol'
 import { getActiveBridgeRuntime } from '../state/runtime-context.js'
 
 const props = defineProps<{ api: PluginApi }>()

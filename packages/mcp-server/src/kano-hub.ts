@@ -6,7 +6,7 @@ import {
   type InvokeReply,
   type InvokeRequest,
   type KanoStateSnapshot
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 
 interface PendingCall {
   resolve: (value: unknown) => void

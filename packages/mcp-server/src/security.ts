@@ -4,7 +4,7 @@ import {
   BridgeError,
   getToolPolicyCategory,
   isToolMutating
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 
 export interface SecurityGuardOptions {
   port: number

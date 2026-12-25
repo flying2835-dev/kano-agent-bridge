@@ -12,7 +12,7 @@ import {
   PROTOCOL_VERSION,
   serializeBridgeError,
   BridgeError
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 import { loadBridgeConfig, saveBridgeConfigAtomic, type BridgeRuntimeConfig } from './config.js'
 
 export interface EnsureDaemonOptions {

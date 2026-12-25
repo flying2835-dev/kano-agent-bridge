@@ -17,7 +17,7 @@ import {
   type PolicyCategory,
   type PolicyConfig,
   type SelectableCanvasInfo
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 
 const STORAGE_KEY_TOKENS = 'agent-bridge:tokens:v1'
 const STORAGE_KEY_POLICY = 'agent-bridge:policy:v1'

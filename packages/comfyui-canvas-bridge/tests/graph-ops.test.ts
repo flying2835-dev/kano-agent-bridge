@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BridgeError } from '@kano-agent-bridge/protocol'
+import { BridgeError } from 'kano-agent-bridge-protocol'
 import { createCanvasCommandDispatcher } from '../src/graph-ops.js'
 import type { ComfyAppAdapter, LiteGraphNode } from '../src/types.js'
 

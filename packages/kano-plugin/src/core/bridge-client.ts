@@ -8,7 +8,7 @@ import {
   type InvokeRequest,
   type KanoStateSnapshot,
   type SelectableCanvasInfo
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 import type { BridgeStore } from '../state/bridge-store.js'
 import { collectKanoAppsWithPaths, executeKanoTool } from './kano-executors.js'
 import { syncCanvasBridgeConfig } from './canvas-installer.js'

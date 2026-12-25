@@ -1,4 +1,4 @@
-import { BridgeError } from '@kano-agent-bridge/protocol'
+import { BridgeError } from 'kano-agent-bridge-protocol'
 
 export function normalizeSlashPath(raw: string): string {
   const unified = raw.replace(/\\/g, '/').trim()

@@ -14,7 +14,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace=@kano-agent-bridge/protocol && npm run build --workspace=kano-agent-canvas && npm run build --workspace=kano-agent-bridge-mcp && npm run build --workspace=kano-plugin-agent-bridge",
+    "build": "npm run build --workspace=kano-agent-bridge-protocol && npm run build --workspace=kano-agent-canvas && npm run build --workspace=kano-agent-bridge-mcp && npm run build --workspace=kano-plugin-agent-bridge",
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },

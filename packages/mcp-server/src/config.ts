@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { DEFAULT_BRIDGE_PORT, PROTOCOL_VERSION } from '@kano-agent-bridge/protocol'
+import { DEFAULT_BRIDGE_PORT, PROTOCOL_VERSION } from 'kano-agent-bridge-protocol'
 
 export interface BridgeRuntimeConfig {
   port: number

@@ -13,7 +13,7 @@ import {
   type CallerInfo,
   type ConnectedAgentInfo,
   type ToolDefinition
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 import type { SecurityGuard } from './security.js'
 import type { KanoHub } from './kano-hub.js'
 import type { CanvasHub } from './canvas-hub.js'

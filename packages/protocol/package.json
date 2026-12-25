@@ -1,5 +1,5 @@
 {
-  "name": "@kano-agent-bridge/protocol",
+  "name": "kano-agent-bridge-protocol",
   "version": "0.1.0",
   "description": "Shared protocol, 32-tool catalog, security types, and agent config templates for Kano Agent Bridge",
   "author": "flying",
@@ -7,7 +7,7 @@
   "homepage": "https://github.com/flying2835-dev/kano-agent-bridge",
   "repository": {
     "type": "git",
-    "url": "https://github.com/flying2835-dev/kano-agent-bridge.git",
+    "url": "git+https://github.com/flying2835-dev/kano-agent-bridge.git",
     "directory": "packages/protocol"
   },
   "type": "module",
@@ -19,7 +19,9 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",

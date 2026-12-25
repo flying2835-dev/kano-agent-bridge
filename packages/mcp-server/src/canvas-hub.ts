@@ -9,7 +9,7 @@ import {
   type CanvasSelectionPolicy,
   type SelectableCanvasInfo,
   type SerializedBridgeError
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 
 interface CanvasSession {
   ws: WebSocket

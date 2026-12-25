@@ -1,4 +1,4 @@
-import { BridgeError } from '@kano-agent-bridge/protocol'
+import { BridgeError } from 'kano-agent-bridge-protocol'
 import type {
   ComfyAppAdapter,
   LiteGraphGroup,

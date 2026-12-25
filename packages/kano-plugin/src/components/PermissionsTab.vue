@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { PluginApi } from '@syncshio/kano-plugin-sdk'
-import type { PolicyAction, PolicyCategory } from '@kano-agent-bridge/protocol'
+import type { PolicyAction, PolicyCategory } from 'kano-agent-bridge-protocol'
 import { getActiveBridgeRuntime } from '../state/runtime-context.js'
 import { syncCanvasBridgeConfig } from '../core/canvas-installer.js'
 

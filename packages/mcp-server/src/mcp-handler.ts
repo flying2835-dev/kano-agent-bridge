@@ -7,7 +7,7 @@ import {
   ListToolsRequestSchema,
   isInitializeRequest
 } from '@modelcontextprotocol/sdk/types.js'
-import { PROTOCOL_VERSION, serializeBridgeError } from '@kano-agent-bridge/protocol'
+import { PROTOCOL_VERSION, serializeBridgeError } from 'kano-agent-bridge-protocol'
 import type { ToolRouter } from './router.js'
 
 interface McpSessionEntry {

@@ -1,4 +1,4 @@
-import { serializeBridgeError } from '@kano-agent-bridge/protocol'
+import { serializeBridgeError } from 'kano-agent-bridge-protocol'
 import { createCanvasCommandDispatcher } from './graph-ops.js'
 import { captureCanvasScreenshot } from './screenshot.js'
 import {

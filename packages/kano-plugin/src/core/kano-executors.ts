@@ -3,7 +3,7 @@ import {
   BridgeError,
   type CallerInfo,
   type KanoAppSummary
-} from '@kano-agent-bridge/protocol'
+} from 'kano-agent-bridge-protocol'
 import type { BridgeStore } from '../state/bridge-store.js'
 import { evaluateAndConfirmPolicy } from './policy-gate.js'
 import { assertPathInsideRoot, joinSlashPath, sanitizeFolderName } from './path-utils.js'
@@ -184,7 +184,7 @@ export async function executeKanoTool(
   // Enforce Master Pause + 2-tier policy confirmation gate (with post-confirm TOCTOU re-check)
   // For bridge_custom_tools(invoke), also inherit the registered custom tool's mutating & policyCategory
   let mutatingOverride: boolean | undefined
-  let policyCategoryOverride: import('@kano-agent-bridge/protocol').PolicyCategory | undefined
+  let policyCategoryOverride: import('kano-agent-bridge-protocol').PolicyCategory | undefined
   let customSummary: string | undefined
   if (tool === 'bridge_custom_tools' && params.action === 'invoke') {
     const customName = typeof params.tool_name === 'string' ? params.tool_name : ''

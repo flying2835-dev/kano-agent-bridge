@@ -11,7 +11,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@kano-agent-bridge/protocol": "*",
+    "kano-agent-bridge-protocol": "^0.1.0",
     "happy-dom": "^17.4.4",
     "modern-screenshot": "^4.7.0",
     "vite": "^6.3.5"

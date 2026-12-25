@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import type { PluginApi } from '@syncshio/kano-plugin-sdk'
-import { generateAgentConfigs } from '@kano-agent-bridge/protocol'
+import { generateAgentConfigs } from 'kano-agent-bridge-protocol'
 import { getActiveBridgeRuntime } from '../state/runtime-context.js'
 import { collectKanoApps } from '../core/kano-executors.js'
 import {

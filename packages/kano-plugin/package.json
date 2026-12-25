@@ -1,13 +1,13 @@
 {
   "name": "kano-plugin-agent-bridge",
   "version": "0.1.0",
-  "description": "Connect Antigravity, DeepSeek Harness (dsh), WorkBuddy, or any external MCP/HTTP AI agent to control Kano and ComfyUI live canvas.",
+  "description": "让 Antigravity、WorkBuddy、DeepSeek (dsh)、Claude、Cursor 或任意 MCP / HTTP AI Agent 安全连接并实时操控 Kano 启动器与 ComfyUI 多活画布。",
   "author": "flying",
   "license": "MIT",
   "homepage": "https://github.com/flying2835-dev/kano-agent-bridge",
   "repository": {
     "type": "git",
-    "url": "https://github.com/flying2835-dev/kano-agent-bridge.git",
+    "url": "git+https://github.com/flying2835-dev/kano-agent-bridge.git",
     "directory": "packages/kano-plugin"
   },
   "type": "module",
@@ -37,7 +37,7 @@
     "vue": "^3.4.0"
   },
   "devDependencies": {
-    "@kano-agent-bridge/protocol": "*",
+    "kano-agent-bridge-protocol": "^0.1.0",
     "@syncshio/kano-plugin-sdk": "^1.5.1",
     "@vitejs/plugin-vue": "^5.2.3",
     "autoprefixer": "^10.4.20",
