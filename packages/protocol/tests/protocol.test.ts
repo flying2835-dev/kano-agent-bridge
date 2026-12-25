@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest'
 import {
   BridgeError,
   CORE_TOOL_CATALOG,
+  DEFAULT_CANVAS_SELECTION,
   DEFAULT_POLICY_CONFIG,
   buildCanvasBridgeConfig,
+  buildCanvasTargetId,
+  expandSelectableCanvases,
   generateAgentConfigs,
   getCoreToolDefinition,
   getToolPolicyCategory,
   isToolMutating,
+  parseCanvasTargetId,
   serializeBridgeError,
   toOpenAiTools,
   toOpenApiSpec
@@ -131,5 +135,59 @@ describe('protocol core catalog and schemas', () => {
       code: 'EXECUTION_ERROR',
       message: 'boom'
     })
+  })
+
+  it('test_canvas_target_id_roundtrip_and_selection_modes', () => {
+    expect(buildCanvasTargetId('canvas-1')).toBe('canvas-1')
+    expect(buildCanvasTargetId('canvas-1', 'workflows/upscale.json')).toBe('canvas-1::workflows/upscale.json')
+    expect(parseCanvasTargetId('canvas-1')).toEqual({ canvasId: 'canvas-1' })
+    expect(parseCanvasTargetId('canvas-1::workflows/upscale.json')).toEqual({
+      canvasId: 'canvas-1',
+      workflowPath: 'workflows/upscale.json'
+    })
+    expect(DEFAULT_CANVAS_SELECTION).toEqual({ mode: 'active_only', allowedTargetIds: [] })
+
+    const canvases = [
+      {
+        canvasId: 'canvas-1',
+        comfyUrl: 'http://127.0.0.1:8188',
+        workflowName: 'MainGen',
+        nodeCount: 95,
+        activeWorkflowPath: 'workflows/MainGen.json',
+        openWorkflows: [
+          { path: 'workflows/MainGen.json', name: 'MainGen', isActive: true, nodeCount: 95 },
+          { path: 'workflows/Upscale.json', name: 'Upscale', isActive: false, nodeCount: 24 }
+        ]
+      },
+      {
+        canvasId: 'canvas-2',
+        comfyUrl: 'http://127.0.0.1:8189',
+        workflowName: 'LegacySingle',
+        nodeCount: 12
+      }
+    ]
+
+    // Default active_only: active tab in window 1 + legacy window 2 authorized; background tab NOT authorized
+    const activeOnly = expandSelectableCanvases(canvases)
+    expect(activeOnly).toHaveLength(3)
+    expect(activeOnly.map((c) => [c.targetId, c.authorized, c.isActiveTab])).toEqual([
+      ['canvas-1::workflows/MainGen.json', true, true],
+      ['canvas-1::workflows/Upscale.json', false, false],
+      ['canvas-2', true, true]
+    ])
+
+    // Custom multi-select across tabs and windows
+    const custom = expandSelectableCanvases(canvases, {
+      mode: 'custom',
+      allowedTargetIds: ['canvas-1::workflows/Upscale.json', 'canvas-2']
+    })
+    expect(custom.filter((c) => c.authorized).map((c) => c.targetId)).toEqual([
+      'canvas-1::workflows/Upscale.json',
+      'canvas-2'
+    ])
+
+    // None mode: zero authorized
+    const none = expandSelectableCanvases(canvases, { mode: 'none', allowedTargetIds: ['canvas-2'] })
+    expect(none.every((c) => !c.authorized)).toBe(true)
   })
 })

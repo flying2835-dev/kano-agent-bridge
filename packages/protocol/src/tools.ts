@@ -223,7 +223,10 @@ export const CORE_TOOL_CATALOG: readonly ToolDefinition[] = Object.freeze([
       'List connected ComfyUI live WebUI canvases inside Kano and report active workflow name, node/group counts, viewport, and last error.',
     mutating: false,
     inputSchema: obj({
-      canvas_id: { type: 'string', description: 'Optional target canvas ID.' }
+      canvas_id: {
+        type: 'string',
+        description: 'Optional target canvas ID (or multi-tab targetId returned by canvas_status / kano_get_status).'
+      }
     })
   },
   {

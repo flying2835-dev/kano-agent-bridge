@@ -83,8 +83,28 @@ export interface KanoStateSnapshot {
   apps: KanoAppSummary[]
   launchOverrides: Record<string, LaunchOverrides>
   customTools: CustomPluginToolDef[]
+  canvasSelection?: CanvasSelectionPolicy
   updatedAt: string
 }
+
+export interface CanvasOpenWorkflowTab {
+  path: string
+  name: string
+  isActive: boolean
+  nodeCount?: number
+}
+
+export type CanvasSelectionMode = 'active_only' | 'custom' | 'none'
+
+export interface CanvasSelectionPolicy {
+  mode: CanvasSelectionMode
+  allowedTargetIds: string[]
+}
+
+export const DEFAULT_CANVAS_SELECTION: Readonly<CanvasSelectionPolicy> = Object.freeze({
+  mode: 'active_only',
+  allowedTargetIds: []
+})
 
 export interface CanvasRegistration {
   canvasId: string
@@ -94,6 +114,96 @@ export interface CanvasRegistration {
   title?: string
   connectedAt?: string
   lastSeenAt?: string
+  openWorkflows?: CanvasOpenWorkflowTab[]
+  activeWorkflowPath?: string
+}
+
+export interface SelectableCanvasInfo {
+  targetId: string
+  canvasId: string
+  comfyUrl: string
+  workflowPath?: string
+  workflowName: string
+  nodeCount?: number
+  isActiveTab: boolean
+  authorized: boolean
+  title?: string
+  connectedAt?: string
+  lastSeenAt?: string
+}
+
+const TARGET_ID_SEPARATOR = '::'
+
+export function buildCanvasTargetId(canvasId: string, workflowPath?: string): string {
+  const cleanCanvasId = canvasId.trim()
+  const cleanPath = typeof workflowPath === 'string' ? workflowPath.trim() : ''
+  return cleanPath ? `${cleanCanvasId}${TARGET_ID_SEPARATOR}${cleanPath}` : cleanCanvasId
+}
+
+export function parseCanvasTargetId(targetId: string): { canvasId: string; workflowPath?: string } {
+  const trimmed = targetId.trim()
+  const idx = trimmed.indexOf(TARGET_ID_SEPARATOR)
+  if (idx <= 0) {
+    return { canvasId: trimmed }
+  }
+  const canvasId = trimmed.slice(0, idx)
+  const workflowPath = trimmed.slice(idx + TARGET_ID_SEPARATOR.length)
+  return workflowPath ? { canvasId, workflowPath } : { canvasId }
+}
+
+export function expandSelectableCanvases(
+  canvases: readonly CanvasRegistration[],
+  selection?: CanvasSelectionPolicy | null
+): SelectableCanvasInfo[] {
+  const mode: CanvasSelectionMode = selection?.mode ?? DEFAULT_CANVAS_SELECTION.mode
+  const allowedSet = new Set(Array.isArray(selection?.allowedTargetIds) ? selection.allowedTargetIds : [])
+
+  const isAuthorized = (targetId: string, canvasId: string, isActiveTab: boolean): boolean => {
+    if (mode === 'none') return false
+    if (mode === 'custom') {
+      return allowedSet.has(targetId) || allowedSet.has(canvasId)
+    }
+    return isActiveTab
+  }
+
+  const out: SelectableCanvasInfo[] = []
+  for (const canvas of canvases) {
+    const tabs = Array.isArray(canvas.openWorkflows) && canvas.openWorkflows.length > 0 ? canvas.openWorkflows : null
+    if (tabs) {
+      for (const tab of tabs) {
+        const targetId = buildCanvasTargetId(canvas.canvasId, tab.path)
+        const isActiveTab = Boolean(tab.isActive)
+        out.push({
+          targetId,
+          canvasId: canvas.canvasId,
+          comfyUrl: canvas.comfyUrl,
+          workflowPath: tab.path,
+          workflowName: tab.name || tab.path,
+          nodeCount: typeof tab.nodeCount === 'number' ? tab.nodeCount : isActiveTab ? canvas.nodeCount : undefined,
+          isActiveTab,
+          authorized: isAuthorized(targetId, canvas.canvasId, isActiveTab),
+          title: canvas.title,
+          connectedAt: canvas.connectedAt,
+          lastSeenAt: canvas.lastSeenAt
+        })
+      }
+    } else {
+      const targetId = buildCanvasTargetId(canvas.canvasId)
+      out.push({
+        targetId,
+        canvasId: canvas.canvasId,
+        comfyUrl: canvas.comfyUrl,
+        workflowName: canvas.workflowName,
+        nodeCount: canvas.nodeCount,
+        isActiveTab: true,
+        authorized: isAuthorized(targetId, canvas.canvasId, true),
+        title: canvas.title,
+        connectedAt: canvas.connectedAt,
+        lastSeenAt: canvas.lastSeenAt
+      })
+    }
+  }
+  return out
 }
 
 export interface ActivityLogEntry {
