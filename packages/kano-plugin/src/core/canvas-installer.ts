@@ -35,11 +35,18 @@ function getTargetPaths(appPath: string) {
   }
 }
 
+function findComfyOrAnyApp(api: PluginApi, appId: string) {
+  return (
+    collectKanoApps(api, 'comfyui').find((a) => a.id === appId) ??
+    collectKanoApps(api).find((a) => a.id === appId)
+  )
+}
+
 export async function getCanvasBridgeInstallStatus(
   api: PluginApi,
   appId: string
 ): Promise<CanvasInstallStatus> {
-  const app = collectKanoApps(api).find((a) => a.id === appId)
+  const app = findComfyOrAnyApp(api, appId)
   if (!app) {
     throw new BridgeError('VALIDATION_ERROR', `App "${appId}" not found`)
   }
@@ -81,7 +88,7 @@ export async function installOrUpdateCanvasBridge(
   appId: string,
   store: BridgeStore
 ): Promise<{ installed: boolean; targetDir: string; version: string }> {
-  const app = collectKanoApps(api).find((a) => a.id === appId)
+  const app = findComfyOrAnyApp(api, appId)
   if (!app) {
     throw new BridgeError('VALIDATION_ERROR', `App "${appId}" not found`)
   }
@@ -120,7 +127,7 @@ export async function uninstallCanvasBridge(
   api: PluginApi,
   appId: string
 ): Promise<{ removed: boolean; targetDir: string }> {
-  const app = collectKanoApps(api).find((a) => a.id === appId)
+  const app = findComfyOrAnyApp(api, appId)
   if (!app) {
     throw new BridgeError('VALIDATION_ERROR', `App "${appId}" not found`)
   }

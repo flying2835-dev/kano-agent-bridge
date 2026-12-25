@@ -37,7 +37,7 @@ export default definePlugin({
     api.contribute.page({
       id: 'console',
       label: 'Agent Bridge',
-      icon: 'bot',
+      icon: 'i-lucide-cpu',
       entry: 'sidebar',
       component: AgentBridgePage
     })
@@ -46,7 +46,7 @@ export default definePlugin({
     api.contribute.command({
       id: 'open-console',
       label: '打开 Agent Bridge 控制台',
-      icon: 'bot',
+      icon: 'i-lucide-cpu',
       keywords: ['agent', 'mcp', 'bridge', 'comfyui'],
       async run(ctxApi) {
         await ctxApi.ui.openPage('agent-bridge:console')
@@ -56,7 +56,7 @@ export default definePlugin({
     api.contribute.command({
       id: 'toggle-pause',
       label: '暂停 / 恢复 Agent 操控',
-      icon: 'shield',
+      icon: 'i-lucide-sliders-horizontal',
       keywords: ['agent', 'pause', 'resume', 'safety'],
       async run(ctxApi) {
         await store.setPaused(!store.state.paused)

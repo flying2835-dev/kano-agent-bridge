@@ -27,22 +27,61 @@ function clampInt(raw: unknown, fallback: number, min: number, max: number): num
   return Math.min(max, Math.max(min, Math.trunc(n)))
 }
 
+const KNOWN_APP_PLUGIN_IDS = ['comfyui', 'sd-webui', 'llamacpp', 'dsh', 'minecraft'] as const
+
+type ListedApp = {
+  id: string
+  pluginId: string
+  name: string
+  status?: string
+  path?: string
+  webUrl?: string
+}
+
 export function collectKanoApps(api: PluginApi, pluginFilter?: string): KanoAppSummary[] {
-  const rawApps = pluginFilter ? api.apps.list(pluginFilter) : api.apps.list()
-  return rawApps.map((app) => {
+  const collected: ListedApp[] = []
+
+  if (pluginFilter) {
+    try {
+      collected.push(...(api.apps.list(pluginFilter) as readonly ListedApp[]))
+    } catch {
+      // ignore unavailable plugin
+    }
+  } else {
+    try {
+      collected.push(...(api.apps.list() as readonly ListedApp[]))
+    } catch {
+      // ignore
+    }
+    for (const pid of KNOWN_APP_PLUGIN_IDS) {
+      try {
+        collected.push(...(api.apps.list(pid) as readonly ListedApp[]))
+      } catch {
+        // ignore unknown pluginId
+      }
+    }
+  }
+
+  const seen = new Set<string>()
+  const result: KanoAppSummary[] = []
+  for (const app of collected) {
+    if (!app?.id || seen.has(app.id)) continue
+    seen.add(app.id)
     const session = api.sessions?.launch?.get(app.id)
     const state = session?.getState()
     const maybePath = 'path' in app && typeof app.path === 'string' ? app.path : ''
-    return {
+    const publicWebUrl = 'webUrl' in app && typeof app.webUrl === 'string' ? app.webUrl : undefined
+    result.push({
       id: app.id,
       pluginId: app.pluginId,
       name: app.name,
       path: maybePath,
       status: state?.status ?? app.status ?? 'stopped',
       phase: state?.phase,
-      webUrl: state?.webUrl
-    }
-  })
+      webUrl: state?.webUrl ?? publicWebUrl
+    })
+  }
+  return result
 }
 
 export async function resolveAppPath(api: PluginApi, app: KanoAppSummary): Promise<string> {

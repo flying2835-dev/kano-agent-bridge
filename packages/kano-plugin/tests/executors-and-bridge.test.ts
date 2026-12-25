@@ -317,4 +317,61 @@ describe('Task 7: Kano executors, 1A node installer, versioned canvas deployer, 
     expect(rotResult.warning).toBeTruthy()
     client.stop()
   })
+
+  it('reproduces_real_kano_cross_plugin_apps_list_and_canvas_install', async () => {
+    const mock = createMockPluginApi({ pluginId: 'agent-bridge' })
+    const realComfyId = '0b21f096-4639-4c1e-9743-cc6f7507c90b'
+    // Real Kano runtime: api.apps.list() with no arg returns ONLY owned apps ([]),
+    // while api.apps.list('comfyui') returns PublicAppInstance[].
+    mock.api.apps.list = vi.fn((pluginId?: string) => {
+      if (pluginId === 'comfyui') {
+        return [
+          {
+            id: realComfyId,
+            pluginId: 'comfyui',
+            name: 'ComfyUI',
+            status: 'stopped',
+            webUrl: 'http://127.0.0.1:8188'
+          }
+        ] as never
+      }
+      return [] as never
+    }) as never
+    mock.api.python.getAppEnvironment = vi.fn(async () => ({
+      appId: realComfyId,
+      appName: 'ComfyUI',
+      appPath: 'E:/ComfyUI',
+      pythonPath: 'E:/python/python.exe'
+    })) as never
+
+    const vfs = new Map<string, string>()
+    mock.api.fs.mkdir = vi.fn(async () => {}) as never
+    mock.api.fs.writeFile = vi.fn(async (p: string, c: string) => {
+      vfs.set(p.replace(/\\/g, '/'), c)
+    }) as never
+    mock.api.fs.readFile = vi.fn(async (p: string) => {
+      const val = vfs.get(p.replace(/\\/g, '/'))
+      if (val === undefined) throw new Error('ENOENT')
+      return val
+    }) as never
+    mock.api.fs.exists = vi.fn(async (p: string) => vfs.has(p.replace(/\\/g, '/'))) as never
+
+    const store = createBridgeStore(mock.api)
+    await store.init()
+
+    const listed = (await executeKanoTool(
+      mock.api,
+      store,
+      'kano_list_apps',
+      {},
+      { clientName: 'antigravity', transport: 'mcp-http' }
+    )) as { apps: Array<{ id: string; path: string; webUrl?: string }> }
+    expect(listed.apps.map((a) => a.id)).toContain(realComfyId)
+    expect(listed.apps[0]?.webUrl).toBe('http://127.0.0.1:8188')
+
+    const res = await installOrUpdateCanvasBridge(mock.api, realComfyId, store)
+    expect(res.installed).toBe(true)
+    const status = await getCanvasBridgeInstallStatus(mock.api, realComfyId)
+    expect(status.status).toBe('up-to-date')
+  })
 })

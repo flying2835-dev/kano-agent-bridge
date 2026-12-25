@@ -8,18 +8,18 @@ const { store, client } = getActiveBridgeRuntime()
 
 const statusInfo = computed(() => {
   if (store.state.paused) {
-    return { label: '已暂停', dotClass: 'bg-amber-400', badgeClass: 'border-amber-500/40 text-amber-300' }
+    return { label: '已暂停', dotClass: 'bg-amber-500', badgeClass: 'border-amber-500/40 text-amber-600 dark:text-amber-400' }
   }
   if (!store.state.bridgeConnected) {
-    return { label: '桥接未启动', dotClass: 'bg-neutral-400', badgeClass: 'border-neutral-500/30 opacity-80' }
+    return { label: '桥接未启动', dotClass: 'bg-neutral-400', badgeClass: 'border-neutral-400/40 opacity-85' }
   }
   if (store.state.pendingApprovalCount > 0) {
-    return { label: '等待确认', dotClass: 'bg-amber-400 animate-pulse', badgeClass: 'border-amber-500/50 text-amber-300' }
+    return { label: '等待确认', dotClass: 'bg-amber-500 animate-pulse', badgeClass: 'border-amber-500/50 text-amber-600 dark:text-amber-400' }
   }
   if (store.state.workingCount > 0) {
-    return { label: 'Agent 操控中', dotClass: 'bg-sky-400 animate-pulse', badgeClass: 'border-sky-500/50 text-sky-300' }
+    return { label: 'Agent 操控中', dotClass: 'bg-sky-500 animate-pulse', badgeClass: 'border-sky-500/50 text-sky-600 dark:text-sky-400' }
   }
-  return { label: 'Agent 就绪', dotClass: 'bg-emerald-400', badgeClass: 'border-emerald-500/40 text-emerald-300' }
+  return { label: 'Agent 就绪', dotClass: 'bg-emerald-500', badgeClass: 'border-emerald-500/40 text-emerald-600 dark:text-emerald-400' }
 })
 
 async function togglePause() {
@@ -36,20 +36,20 @@ async function openConsole() {
 
 <template>
   <div
-    class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs select-none"
+    class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs select-none"
     :class="statusInfo.badgeClass"
   >
-    <span class="inline-block h-2 w-2 rounded-full" :class="statusInfo.dotClass" />
+    <span class="inline-block h-2 w-2 shrink-0 rounded-full" :class="statusInfo.dotClass" />
     <button
       type="button"
-      class="font-medium hover:underline"
+      class="whitespace-nowrap font-medium hover:underline"
       @click="openConsole"
     >
       {{ statusInfo.label }}
     </button>
     <button
       type="button"
-      class="ml-1 rounded px-1.5 py-0.5 text-[11px] bg-black/15 hover:bg-black/25"
+      class="ml-1 shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] bg-black/10 hover:bg-black/20 dark:bg-white/10 dark:hover:bg-white/20"
       @click="togglePause"
     >
       {{ store.state.paused ? '恢复' : '暂停' }}

@@ -218,7 +218,7 @@ onMounted(() => {
           :disabled="busy"
           @click="handleInstallCanvas"
         >
-          {{ canvasStatus?.status === 'not-installed' ? '一键安装画布桥' : '更新画布桥' }}
+          {{ !canvasStatus || canvasStatus.status === 'not-installed' ? '一键安装画布桥' : '更新画布桥' }}
         </button>
 
         <button
