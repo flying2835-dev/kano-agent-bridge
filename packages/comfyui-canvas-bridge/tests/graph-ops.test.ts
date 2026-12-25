@@ -366,4 +366,31 @@ describe('ComfyUI canvas graph operations', () => {
       dispatch('canvas_click_control', { node_id: 1, label: '应用预设' })
     ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
   })
+
+  it('supports_comfyui_nodes2_string_node_ids', async () => {
+    const strNode = createMockNode({
+      id: '7' as unknown as number,
+      type: 'UIL86Task',
+      title: '② 这次想做什么？',
+      widgets: [{ name: 'choice', type: 'combo', value: '纯文生图' }]
+    })
+    const { adapter } = createMockAdapter([strNode])
+    const dispatch = createCanvasCommandDispatcher(adapter)
+
+    const inspectedByStr = (await dispatch('canvas_inspect_node', { node_ids: ['7'] })) as {
+      nodes: Array<{ id: string | number; title: string }>
+    }
+    expect(inspectedByStr.nodes).toHaveLength(1)
+    expect(inspectedByStr.nodes[0]?.id).toBe('7')
+
+    const inspectedByNum = (await dispatch('canvas_inspect_node', { node_ids: [7] })) as {
+      nodes: Array<{ id: string | number }>
+    }
+    expect(inspectedByNum.nodes).toHaveLength(1)
+
+    await dispatch('canvas_set_widgets', {
+      updates: [{ node_id: '7', widget: 'choice', value: '参考图生成' }]
+    })
+    expect(strNode.widgets[0]?.value).toBe('参考图生成')
+  })
 })

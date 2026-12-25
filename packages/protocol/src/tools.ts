@@ -250,7 +250,7 @@ export const CORE_TOOL_CATALOG: readonly ToolDefinition[] = Object.freeze([
     mutating: false,
     inputSchema: obj({
       canvas_id: { type: 'string' },
-      node_ids: { type: 'array', items: { type: 'number' }, description: 'Explicit node IDs (max 10).' },
+      node_ids: { type: 'array', items: { type: ['number', 'string'] }, description: 'Explicit node IDs (max 10).' },
       title_query: { type: 'string', description: 'Match nodes by title substring (max 10).' }
     })
   },
@@ -268,7 +268,7 @@ export const CORE_TOOL_CATALOG: readonly ToolDefinition[] = Object.freeze([
           items: {
             type: 'object',
             properties: {
-              node_id: { type: 'number' },
+              node_id: { type: ['number', 'string'] },
               title: { type: 'string', description: 'Unique node title if node_id omitted.' },
               widget: { type: 'string', description: 'Widget name.' },
               value: { description: 'New widget value.' }
@@ -289,7 +289,7 @@ export const CORE_TOOL_CATALOG: readonly ToolDefinition[] = Object.freeze([
     inputSchema: obj(
       {
         canvas_id: { type: 'string' },
-        node_id: { type: 'number' },
+        node_id: { type: ['number', 'string'] },
         title: { type: 'string', description: 'Unique node title if node_id omitted.' },
         label: { type: 'string', description: 'Visible button/tab label text to click.' },
         index: { type: 'number', minimum: 0, description: 'Optional 0-based button index within matching controls.' }
@@ -312,7 +312,7 @@ export const CORE_TOOL_CATALOG: readonly ToolDefinition[] = Object.freeze([
             type: 'object',
             properties: {
               op: { type: 'string', enum: ['add', 'remove', 'update'] },
-              node_id: { type: 'number' },
+              node_id: { type: ['number', 'string'] },
               class_type: { type: 'string' },
               title: { type: 'string' },
               pos: { type: 'array', items: { type: 'number' } },
@@ -342,9 +342,9 @@ export const CORE_TOOL_CATALOG: readonly ToolDefinition[] = Object.freeze([
             type: 'object',
             properties: {
               op: { type: 'string', enum: ['connect', 'disconnect'] },
-              from_node_id: { type: 'number' },
+              from_node_id: { type: ['number', 'string'] },
               from_slot: { type: ['string', 'number'] },
-              to_node_id: { type: 'number' },
+              to_node_id: { type: ['number', 'string'] },
               to_slot: { type: ['string', 'number'] }
             },
             required: ['op', 'to_node_id', 'to_slot']
@@ -363,7 +363,7 @@ export const CORE_TOOL_CATALOG: readonly ToolDefinition[] = Object.freeze([
       {
         canvas_id: { type: 'string' },
         action: { type: 'string', enum: ['list', 'inspect', 'enter', 'exit'] },
-        node_id: { type: 'number', description: 'Subgraph node ID for inspect/enter.' }
+        node_id: { type: ['number', 'string'], description: 'Subgraph node ID for inspect/enter.' }
       },
       ['action']
     )
@@ -416,7 +416,7 @@ export const CORE_TOOL_CATALOG: readonly ToolDefinition[] = Object.freeze([
     mutating: false,
     inputSchema: obj({
       canvas_id: { type: 'string' },
-      node_id: { type: 'number', description: 'Optional node ID to center on before capturing.' },
+      node_id: { type: ['number', 'string'], description: 'Optional node ID to center on before capturing.' },
       include_base64: { type: 'boolean', description: 'Also return base64 PNG data (default false to save context).' }
     })
   },
@@ -429,7 +429,7 @@ export const CORE_TOOL_CATALOG: readonly ToolDefinition[] = Object.freeze([
       {
         canvas_id: { type: 'string' },
         action: { type: 'string', enum: ['fit', 'center_node', 'zoom'] },
-        node_id: { type: 'number' },
+        node_id: { type: ['number', 'string'] },
         scale: { type: 'number', minimum: 0.1, maximum: 4 }
       },
       ['action']

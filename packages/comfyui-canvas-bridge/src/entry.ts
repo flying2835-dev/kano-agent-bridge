@@ -250,8 +250,10 @@ function buildComfyAdapter(app: ComfyGlobalApp, api: ComfyGlobalApi | null): {
           type: n.comfyClass ?? n.type,
           innerNodeCount: n.subgraph?._nodes?.length ?? 0
         })),
-    enterSubgraph: (nodeId: number) => {
-      const node = app.graph.getNodeById?.(nodeId) ?? (app.graph._nodes ?? []).find((n) => n.id === nodeId)
+    enterSubgraph: (nodeId) => {
+      const node =
+        app.graph.getNodeById?.(nodeId) ??
+        (app.graph._nodes ?? []).find((n) => String(n.id) === String(nodeId))
       if (!node?.subgraph || !app.canvas?.openSubgraph) return false
       app.canvas.openSubgraph(node.subgraph, node)
       return true

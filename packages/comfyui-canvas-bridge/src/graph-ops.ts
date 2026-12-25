@@ -3,7 +3,8 @@ import type {
   ComfyAppAdapter,
   LiteGraphGroup,
   LiteGraphNode,
-  LiteGraphWidget
+  LiteGraphWidget,
+  NodeId
 } from './types.js'
 
 const MODE_TO_NAME: Record<number, 'active' | 'mute' | 'bypass'> = {
@@ -28,12 +29,25 @@ function getNodes(adapter: ComfyAppAdapter): LiteGraphNode[] {
   return adapter.getGraph()._nodes ?? []
 }
 
-function getNodeById(adapter: ComfyAppAdapter, id: number): LiteGraphNode | null {
+function isValidNodeId(val: unknown): val is NodeId {
+  return (typeof val === 'number' && Number.isFinite(val)) || (typeof val === 'string' && val.trim().length > 0)
+}
+
+function getNodeById(adapter: ComfyAppAdapter, id: NodeId): LiteGraphNode | null {
   const graph = adapter.getGraph()
   if (typeof graph.getNodeById === 'function') {
-    return graph.getNodeById(id)
+    const direct = graph.getNodeById(id)
+    if (direct) return direct
+    if (typeof id === 'string' && /^\d+$/.test(id)) {
+      const asNum = graph.getNodeById(Number(id))
+      if (asNum) return asNum
+    } else if (typeof id === 'number') {
+      const asStr = graph.getNodeById(String(id))
+      if (asStr) return asStr
+    }
   }
-  return getNodes(adapter).find((n) => n.id === id) ?? null
+  const wanted = String(id)
+  return getNodes(adapter).find((n) => String(n.id) === wanted) ?? null
 }
 
 function nodeModeName(mode?: number): 'active' | 'mute' | 'bypass' {
@@ -143,7 +157,7 @@ function resolveUniqueNode(
   adapter: ComfyAppAdapter,
   selector: { node_id?: unknown; title?: unknown }
 ): LiteGraphNode {
-  if (typeof selector.node_id === 'number') {
+  if (isValidNodeId(selector.node_id)) {
     const found = getNodeById(adapter, selector.node_id)
     if (!found) {
       throw new BridgeError('VALIDATION_ERROR', `Node ID ${selector.node_id} not found on active canvas`, {
@@ -290,7 +304,7 @@ export function createCanvasCommandDispatcher(adapter: ComfyAppAdapter) {
         const selected: LiteGraphNode[] = []
         if (Array.isArray(params.node_ids) && params.node_ids.length > 0) {
           for (const rawId of params.node_ids.slice(0, 10)) {
-            if (typeof rawId === 'number') {
+            if (isValidNodeId(rawId)) {
               const found = getNodeById(adapter, rawId)
               if (found) selected.push(found)
             }
@@ -335,7 +349,7 @@ export function createCanvasCommandDispatcher(adapter: ComfyAppAdapter) {
         })
 
         const touchedNodes = new Set<LiteGraphNode>()
-        const updated: Array<{ nodeId: number; title: string; widget: string; value: unknown }> = []
+        const updated: Array<{ nodeId: NodeId; title: string; widget: string; value: unknown }> = []
 
         graph.beforeChange?.()
         try {
@@ -577,8 +591,8 @@ export function createCanvasCommandDispatcher(adapter: ComfyAppAdapter) {
           }
         }
         if (action === 'enter') {
-          if (typeof params.node_id !== 'number') {
-            throw new BridgeError('VALIDATION_ERROR', 'enter requires numeric node_id')
+          if (!isValidNodeId(params.node_id)) {
+            throw new BridgeError('VALIDATION_ERROR', 'enter requires node_id')
           }
           const ok = adapter.enterSubgraph(params.node_id)
           if (!ok) throw new BridgeError('VALIDATION_ERROR', `Unable to enter subgraph node ${params.node_id}`)
@@ -639,13 +653,13 @@ export function createCanvasCommandDispatcher(adapter: ComfyAppAdapter) {
 
       case 'canvas_viewport': {
         const action = String(params.action ?? '') as 'fit' | 'center_node' | 'zoom'
-        const node = typeof params.node_id === 'number' ? resolveUniqueNode(adapter, { node_id: params.node_id }) : undefined
+        const node = isValidNodeId(params.node_id) ? resolveUniqueNode(adapter, { node_id: params.node_id }) : undefined
         const scale = typeof params.scale === 'number' ? params.scale : undefined
         return adapter.setViewport({ action, node, scale })
       }
 
       case 'canvas_screenshot': {
-        const node = typeof params.node_id === 'number' ? resolveUniqueNode(adapter, { node_id: params.node_id }) : undefined
+        const node = isValidNodeId(params.node_id) ? resolveUniqueNode(adapter, { node_id: params.node_id }) : undefined
         return await adapter.captureScreenshot({ node })
       }
 

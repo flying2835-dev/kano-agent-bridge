@@ -18,8 +18,10 @@ export interface LiteGraphSlot {
   links?: number[] | null
 }
 
+export type NodeId = number | string
+
 export interface LiteGraphNode {
-  id: number
+  id: NodeId
   type: string
   comfyClass?: string
   title?: string
@@ -58,7 +60,7 @@ export interface LiteGraphGraph {
   beforeChange?: () => void
   afterChange?: () => void
   change?: () => void
-  getNodeById?: (id: number) => LiteGraphNode | null
+  getNodeById?: (id: NodeId) => LiteGraphNode | null
   add?: (node: LiteGraphNode) => LiteGraphNode
   remove?: (node: LiteGraphNode) => void
   clear?: () => void
@@ -92,7 +94,7 @@ export interface ComfyAppAdapter {
   setViewport(opts: { action: 'fit' | 'center_node' | 'zoom'; node?: LiteGraphNode; scale?: number }): ViewportState
   getViewport(): ViewportState
   captureScreenshot(opts?: { node?: LiteGraphNode }): Promise<ScreenshotResult>
-  listSubgraphs(): Array<{ nodeId: number; title: string; type: string; innerNodeCount: number }>
-  enterSubgraph(nodeId: number): boolean
+  listSubgraphs(): Array<{ nodeId: NodeId; title: string; type: string; innerNodeCount: number }>
+  enterSubgraph(nodeId: NodeId): boolean
   exitSubgraph(): boolean
 }
