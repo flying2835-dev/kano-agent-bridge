@@ -1,6 +1,13 @@
 import { serializeBridgeError } from '@kano-agent-bridge/protocol'
 import { createCanvasCommandDispatcher } from './graph-ops.js'
 import { captureCanvasScreenshot } from './screenshot.js'
+import {
+  collectOpenWorkflowTabs,
+  createSerialTaskQueue,
+  resolveStableCanvasId,
+  switchToWorkflowTab,
+  type ComfyWorkflowTabLike
+} from './workflow-tabs.js'
 import type { ComfyAppAdapter, LiteGraphGraph, LiteGraphNode, ViewportState } from './types.js'
 
 interface ComfyGlobalApp {
@@ -18,11 +25,16 @@ interface ComfyGlobalApp {
   loadGraphData?: (data: unknown) => Promise<void>
   extensionManager?: {
     workflow?: {
-      activeWorkflow?: { filename?: string; path?: string }
+      activeWorkflow?: ComfyWorkflowTabLike
+      openWorkflows?: ComfyWorkflowTabLike[]
+      isActive?: (wf: ComfyWorkflowTabLike) => boolean
       workflows?: Array<{ filename?: string; path?: string }>
       openWorkflow?: (wf: unknown) => Promise<void>
       saveWorkflow?: (wf?: unknown) => Promise<void>
       createBlankWorkflow?: () => Promise<void>
+    }
+    command?: {
+      execute?: (commandId: string) => Promise<unknown> | unknown
     }
   }
 }
@@ -287,13 +299,14 @@ async function bootCanvasBridge(): Promise<void> {
   const { app, api } = await resolveComfyGlobals()
   if (!app?.registerExtension) return
 
-  const canvasId = `canvas-${Math.random().toString(36).slice(2, 10)}`
+  const canvasId = resolveStableCanvasId(typeof window !== 'undefined' ? window.sessionStorage : null)
 
   app.registerExtension({
     name: 'Kano.AgentCanvasBridge',
     async setup() {
       const { adapter, setLastError } = buildComfyAdapter(app, api)
       const dispatch = createCanvasCommandDispatcher(adapter)
+      const runSerial = createSerialTaskQueue()
 
       api?.addEventListener?.('execution_error', (ev) => {
         setLastError((ev.detail as Record<string, unknown>) ?? { message: 'Execution error' })
@@ -301,14 +314,41 @@ async function bootCanvasBridge(): Promise<void> {
 
       let backoffMs = 1500
       let ws: WebSocket | null = null
+      let lastSignature = ''
 
-      const buildRegistration = () => ({
-        canvasId,
-        comfyUrl: window.location.origin,
-        workflowName: adapter.getWorkflowName(),
-        nodeCount: (app.graph?._nodes ?? []).length,
-        title: document.title
-      })
+      const buildRegistration = () => {
+        const { openWorkflows, activeWorkflowPath } = collectOpenWorkflowTabs(app)
+        return {
+          canvasId,
+          comfyUrl: window.location.origin,
+          workflowName: adapter.getWorkflowName(),
+          nodeCount: (app.graph?._nodes ?? []).length,
+          title: document.title,
+          ...(openWorkflows.length > 0 ? { openWorkflows } : {}),
+          ...(activeWorkflowPath ? { activeWorkflowPath } : {})
+        }
+      }
+
+      const pushStateIfChanged = () => {
+        if (!ws || ws.readyState !== 1) return
+        const reg = buildRegistration()
+        const sig = JSON.stringify({
+          workflowName: reg.workflowName,
+          nodeCount: reg.nodeCount,
+          activeWorkflowPath: reg.activeWorkflowPath,
+          openWorkflows: reg.openWorkflows
+        })
+        if (sig !== lastSignature) {
+          lastSignature = sig
+          try {
+            ws.send(JSON.stringify({ type: 'state', registration: reg }))
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      setInterval(pushStateIfChanged, 2500)
 
       const connectLoop = async () => {
         const cfg = await fetchBridgeConfig()
@@ -328,12 +368,19 @@ async function bootCanvasBridge(): Promise<void> {
 
         ws.addEventListener('open', () => {
           backoffMs = 1500
+          const reg = buildRegistration()
+          lastSignature = JSON.stringify({
+            workflowName: reg.workflowName,
+            nodeCount: reg.nodeCount,
+            activeWorkflowPath: reg.activeWorkflowPath,
+            openWorkflows: reg.openWorkflows
+          })
           // First-frame authentication (no token in query URL).
           ws?.send(
             JSON.stringify({
               type: 'auth',
               canvasToken: cfg.canvasToken,
-              registration: buildRegistration()
+              registration: reg
             })
           )
         })
@@ -352,19 +399,31 @@ async function bootCanvasBridge(): Promise<void> {
           }
 
           if (msg.type === 'invoke' && typeof msg.requestId === 'string' && typeof msg.tool === 'string') {
-            try {
-              const result = await dispatch(msg.tool, (msg.params as Record<string, unknown>) ?? {})
-              ws?.send(JSON.stringify({ type: 'reply', requestId: msg.requestId, ok: true, result }))
-            } catch (err) {
-              ws?.send(
-                JSON.stringify({
-                  type: 'reply',
-                  requestId: msg.requestId,
-                  ok: false,
-                  error: serializeBridgeError(err)
-                })
-              )
-            }
+            const requestId = msg.requestId
+            const tool = msg.tool
+            const params = (msg.params as Record<string, unknown>) ?? {}
+            const targetWorkflowPath =
+              typeof msg.workflowPath === 'string' && msg.workflowPath.trim() ? msg.workflowPath.trim() : undefined
+
+            void runSerial(async () => {
+              try {
+                if (targetWorkflowPath) {
+                  await switchToWorkflowTab(app, targetWorkflowPath)
+                }
+                const result = await dispatch(tool, params)
+                ws?.send(JSON.stringify({ type: 'reply', requestId, ok: true, result }))
+                pushStateIfChanged()
+              } catch (err) {
+                ws?.send(
+                  JSON.stringify({
+                    type: 'reply',
+                    requestId,
+                    ok: false,
+                    error: serializeBridgeError(err)
+                  })
+                )
+              }
+            })
           }
         })
 
