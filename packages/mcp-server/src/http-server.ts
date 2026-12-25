@@ -140,7 +140,8 @@ export async function startBridgeServer(config: BridgeRuntimeConfig): Promise<Ru
   })
 
   const canvasHub = new CanvasHub({
-    verifyCanvasToken: (token) => guard.verifyCanvasToken(token)
+    verifyCanvasToken: (token) => guard.verifyCanvasToken(token),
+    getCanvasSelection: () => kanoHub.getState()?.canvasSelection
   })
 
   const comfyClient = new ComfyApiClient(guard)
@@ -197,6 +198,7 @@ export async function startBridgeServer(config: BridgeRuntimeConfig): Promise<Ru
         sendJson(res, 200, {
           ok: true,
           canvases: canvasHub.listCanvases(),
+          selectableCanvases: canvasHub.listAllSelectableCanvases(),
           connectedAgents: router.getConnectedAgents(),
           recentActivity: router.getActivityLog(50)
         })

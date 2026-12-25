@@ -5,6 +5,7 @@ import path from 'node:path'
 import {
   BridgeError,
   CORE_TOOL_CATALOG,
+  DEFAULT_CANVAS_SELECTION,
   PROTOCOL_VERSION,
   getCoreToolDefinition,
   serializeBridgeError,
@@ -87,7 +88,8 @@ export class ToolRouter {
       apps: kanoState?.apps ?? [],
       launchOverrides: kanoState?.launchOverrides ?? {},
       customToolsCount: kanoState?.customTools?.length ?? 0,
-      canvases: this.canvasHub.listCanvases(),
+      canvasSelection: kanoState?.canvasSelection ?? DEFAULT_CANVAS_SELECTION,
+      canvases: this.canvasHub.listAuthorizedCanvases(),
       connectedAgents: this.getConnectedAgents()
     }
   }
@@ -123,7 +125,7 @@ export class ToolRouter {
       this.guard.assertAllowedComfyUrl(explicit.trim())
       return explicit.trim()
     }
-    const canvases = this.canvasHub.listCanvases()
+    const canvases = this.canvasHub.listAuthorizedCanvases()
     if (canvases.length > 0 && canvases[0]?.comfyUrl) {
       this.guard.assertAllowedComfyUrl(canvases[0].comfyUrl)
       return canvases[0].comfyUrl
@@ -256,15 +258,17 @@ export class ToolRouter {
       const comfyUrl = typeof params.comfy_url === 'string' ? params.comfy_url : undefined
 
       if (name === 'canvas_status') {
-        const canvases = this.canvasHub.listCanvases()
+        const canvases = this.canvasHub.listAuthorizedCanvases()
+        const selectionMode =
+          this.kanoHub.getState()?.canvasSelection?.mode ?? DEFAULT_CANVAS_SELECTION.mode
         if (canvases.length === 0) {
-          return { connected: false, canvases: [] }
+          return { connected: false, selectionMode, canvases: [] }
         }
         if (canvasId || canvases.length === 1) {
           const detail = await this.canvasHub.invoke('canvas_status', {}, { canvasId, comfyUrl }, 15000)
-          return { connected: true, canvases, active: detail }
+          return { connected: true, selectionMode, canvases, active: detail }
         }
-        return { connected: true, canvases }
+        return { connected: true, selectionMode, canvases }
       }
 
       // High-impact destructive clear must be confirmed by Kano plugin before reaching canvas,
@@ -283,7 +287,7 @@ export class ToolRouter {
       }
 
       if (name === 'canvas_interrupt') {
-        if (this.canvasHub.listCanvases().length > 0) {
+        if (this.canvasHub.listAuthorizedCanvases().length > 0) {
           return await this.canvasHub.invoke('canvas_interrupt', {}, { canvasId, comfyUrl }, 15000)
         }
         return await this.comfyClient.interrupt(this.resolveComfyBaseUrl(comfyUrl))
@@ -314,9 +318,9 @@ export class ToolRouter {
       }
 
       if (name === 'canvas_run') {
-        const targetSession = this.canvasHub.resolveTargetSession({ canvasId, comfyUrl })
-        const targetComfyUrl = targetSession.registration.comfyUrl
-        const queued = (await this.canvasHub.invoke('canvas_run', params, { canvasId: targetSession.registration.canvasId }, 30000)) as {
+        const resolved = this.canvasHub.resolveTargetSession({ canvasId, comfyUrl })
+        const targetComfyUrl = resolved.target.comfyUrl
+        const queued = (await this.canvasHub.invoke('canvas_run', params, { canvasId: resolved.target.targetId }, 30000)) as {
           promptId?: string
           error?: unknown
         }

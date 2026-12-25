@@ -2,7 +2,12 @@ import crypto from 'node:crypto'
 import type { WebSocket } from 'ws'
 import {
   BridgeError,
+  DEFAULT_CANVAS_SELECTION,
+  expandSelectableCanvases,
+  type CanvasOpenWorkflowTab,
   type CanvasRegistration,
+  type CanvasSelectionPolicy,
+  type SelectableCanvasInfo,
   type SerializedBridgeError
 } from '@kano-agent-bridge/protocol'
 
@@ -20,22 +25,62 @@ interface CanvasSession {
   >
 }
 
+export interface ResolvedCanvasTarget {
+  session: CanvasSession
+  target: SelectableCanvasInfo
+}
+
 export interface CanvasHubOptions {
   verifyCanvasToken: (token: string) => boolean
+  getCanvasSelection?: () => CanvasSelectionPolicy | null | undefined
   authTimeoutMs?: number
   heartbeatIntervalMs?: number
   heartbeatTtlMs?: number
 }
 
+function normalizeOpenWorkflows(raw: unknown): CanvasOpenWorkflowTab[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const out: CanvasOpenWorkflowTab[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Record<string, unknown>
+    const wfPath = typeof rec.path === 'string' && rec.path.trim() ? rec.path.trim() : ''
+    if (!wfPath) continue
+    out.push({
+      path: wfPath,
+      name: typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : wfPath,
+      isActive: Boolean(rec.isActive),
+      ...(typeof rec.nodeCount === 'number' && Number.isFinite(rec.nodeCount) ? { nodeCount: rec.nodeCount } : {})
+    })
+  }
+  return out.length > 0 ? out : undefined
+}
+
+function applyRegistrationUpdate(target: CanvasRegistration, reg: Partial<CanvasRegistration> | undefined): void {
+  if (!reg || typeof reg !== 'object') return
+  if (typeof reg.workflowName === 'string') target.workflowName = reg.workflowName
+  if (typeof reg.nodeCount === 'number' && Number.isFinite(reg.nodeCount)) target.nodeCount = reg.nodeCount
+  if (typeof reg.title === 'string') target.title = reg.title
+  if (typeof reg.activeWorkflowPath === 'string' && reg.activeWorkflowPath.trim()) {
+    target.activeWorkflowPath = reg.activeWorkflowPath.trim()
+  }
+  const tabs = normalizeOpenWorkflows(reg.openWorkflows)
+  if (tabs) {
+    target.openWorkflows = tabs
+  }
+}
+
 export class CanvasHub {
   private sessions = new Map<string, CanvasSession>()
   private verifyCanvasToken: (token: string) => boolean
+  private getCanvasSelection?: () => CanvasSelectionPolicy | null | undefined
   private authTimeoutMs: number
   private heartbeatTtlMs: number
   private heartbeatTimer: NodeJS.Timeout
 
   constructor(options: CanvasHubOptions) {
     this.verifyCanvasToken = options.verifyCanvasToken
+    this.getCanvasSelection = options.getCanvasSelection
     this.authTimeoutMs = options.authTimeoutMs ?? 5000
     this.heartbeatTtlMs = options.heartbeatTtlMs ?? 65000
     const interval = options.heartbeatIntervalMs ?? 30000
@@ -50,7 +95,19 @@ export class CanvasHub {
   }
 
   listCanvases(): CanvasRegistration[] {
-    return Array.from(this.sessions.values()).map((s) => ({ ...s.registration }))
+    return Array.from(this.sessions.values()).map((s) => ({
+      ...s.registration,
+      ...(s.registration.openWorkflows ? { openWorkflows: s.registration.openWorkflows.map((t) => ({ ...t })) } : {})
+    }))
+  }
+
+  listAllSelectableCanvases(): SelectableCanvasInfo[] {
+    const policy = this.getCanvasSelection?.() ?? DEFAULT_CANVAS_SELECTION
+    return expandSelectableCanvases(this.listCanvases(), policy)
+  }
+
+  listAuthorizedCanvases(): SelectableCanvasInfo[] {
+    return this.listAllSelectableCanvases().filter((c) => c.authorized)
   }
 
   attachSocket(ws: WebSocket): void {
@@ -97,6 +154,7 @@ export class CanvasHub {
           this.teardownSession(canvasId, 'Replaced by reconnecting canvas')
         }
 
+        const openWorkflows = normalizeOpenWorkflows(reg.openWorkflows)
         const session: CanvasSession = {
           ws,
           registration: {
@@ -106,7 +164,11 @@ export class CanvasHub {
             nodeCount: typeof reg.nodeCount === 'number' ? reg.nodeCount : 0,
             title: typeof reg.title === 'string' ? reg.title : undefined,
             connectedAt: nowIso,
-            lastSeenAt: nowIso
+            lastSeenAt: nowIso,
+            ...(openWorkflows ? { openWorkflows } : {}),
+            ...(typeof reg.activeWorkflowPath === 'string' && reg.activeWorkflowPath.trim()
+              ? { activeWorkflowPath: reg.activeWorkflowPath.trim() }
+              : {})
           },
           lastHeartbeatMs: Date.now(),
           pending: new Map()
@@ -126,12 +188,8 @@ export class CanvasHub {
       session.lastHeartbeatMs = Date.now()
       session.registration.lastSeenAt = new Date().toISOString()
 
-      if (msg.type === 'pong') {
-        const reg = msg.registration as Partial<CanvasRegistration> | undefined
-        if (reg) {
-          if (typeof reg.workflowName === 'string') session.registration.workflowName = reg.workflowName
-          if (typeof reg.nodeCount === 'number') session.registration.nodeCount = reg.nodeCount
-        }
+      if (msg.type === 'pong' || msg.type === 'state') {
+        applyRegistrationUpdate(session.registration, msg.registration as Partial<CanvasRegistration> | undefined)
         return
       }
 
@@ -173,7 +231,7 @@ export class CanvasHub {
     }
   }
 
-  resolveTargetSession(target?: { canvasId?: string; comfyUrl?: string }): CanvasSession {
+  resolveTargetSession(target?: { canvasId?: string; comfyUrl?: string }): ResolvedCanvasTarget {
     if (this.sessions.size === 0) {
       throw new BridgeError(
         'CANVAS_DISCONNECTED',
@@ -181,43 +239,86 @@ export class CanvasHub {
       )
     }
 
-    if (target?.canvasId) {
-      const exact = this.sessions.get(target.canvasId)
-      if (!exact) {
-        throw new BridgeError('VALIDATION_ERROR', `Canvas "${target.canvasId}" is not connected`, {
-          availableCanvases: this.listCanvases()
-        })
+    const all = this.listAllSelectableCanvases()
+    const authorized = all.filter((c) => c.authorized)
+    if (authorized.length === 0) {
+      throw new BridgeError(
+        'USER_DENIED',
+        'No ComfyUI canvas is currently authorized for AI access. Select one or more canvases in Kano Agent Bridge.'
+      )
+    }
+
+    const toResolved = (selected: SelectableCanvasInfo): ResolvedCanvasTarget => {
+      const session = this.sessions.get(selected.canvasId)
+      if (!session) {
+        throw new BridgeError('CANVAS_DISCONNECTED', `Canvas session "${selected.canvasId}" disconnected`)
       }
-      return exact
+      return { session, target: selected }
+    }
+
+    if (target?.canvasId) {
+      const exact = authorized.find((c) => c.targetId === target.canvasId)
+      if (exact) return toResolved(exact)
+
+      const bareMatches = authorized.filter((c) => c.canvasId === target.canvasId)
+      if (bareMatches.length === 1) return toResolved(bareMatches[0]!)
+      if (bareMatches.length > 1) {
+        throw new BridgeError(
+          'VALIDATION_ERROR',
+          `Multiple authorized workflow tabs exist in canvas "${target.canvasId}"; specify exact targetId explicitly`,
+          { availableCanvases: bareMatches }
+        )
+      }
+
+      const existsUnauthorized = all.some(
+        (c) => c.targetId === target.canvasId || c.canvasId === target.canvasId
+      )
+      if (existsUnauthorized) {
+        throw new BridgeError(
+          'USER_DENIED',
+          `Canvas "${target.canvasId}" is not authorized for AI access. Enable it in Kano Agent Bridge UI.`,
+          { availableCanvases: authorized }
+        )
+      }
+
+      throw new BridgeError('VALIDATION_ERROR', `Canvas "${target.canvasId}" is not connected`, {
+        availableCanvases: authorized
+      })
     }
 
     if (target?.comfyUrl) {
-      const matches = Array.from(this.sessions.values()).filter(
-        (s) => s.registration.comfyUrl === target.comfyUrl
-      )
-      if (matches.length === 1) return matches[0]!
+      const matches = authorized.filter((c) => c.comfyUrl === target.comfyUrl)
+      if (matches.length === 1) return toResolved(matches[0]!)
       if (matches.length === 0) {
+        const existsUnauthorized = all.some((c) => c.comfyUrl === target.comfyUrl)
+        if (existsUnauthorized) {
+          throw new BridgeError(
+            'USER_DENIED',
+            `No authorized canvas matches comfy_url "${target.comfyUrl}". Enable one in Kano Agent Bridge UI.`,
+            { availableCanvases: authorized }
+          )
+        }
         throw new BridgeError(
           'VALIDATION_ERROR',
           `No connected canvas matches comfy_url "${target.comfyUrl}"`,
-          { availableCanvases: this.listCanvases() }
+          { availableCanvases: authorized }
         )
       }
       throw new BridgeError(
         'VALIDATION_ERROR',
-        `Multiple canvases are connected for "${target.comfyUrl}"; specify canvas_id explicitly`,
-        { availableCanvases: matches.map((m) => m.registration) }
+        `Multiple authorized canvases are connected for "${target.comfyUrl}"; specify canvas_id explicitly`,
+        { availableCanvases: matches }
       )
     }
 
-    if (this.sessions.size === 1) {
-      return Array.from(this.sessions.values())[0]!
+    if (authorized.length === 1) {
+      return toResolved(authorized[0]!)
     }
 
     throw new BridgeError(
       'VALIDATION_ERROR',
-      `Multiple (${this.sessions.size}) ComfyUI canvases are connected; specify canvas_id explicitly to avoid editing the wrong tab`,
-      { availableCanvases: this.listCanvases() }
+      `Multiple (${authorized.length}) authorized ComfyUI canvases are available; specify canvas_id explicitly to avoid editing the wrong tab`,
+      { availableCanvases: authorized }
     )
   }
 
@@ -227,13 +328,14 @@ export class CanvasHub {
     target?: { canvasId?: string; comfyUrl?: string },
     timeoutMs = 30000
   ): Promise<unknown> {
-    let session: CanvasSession
+    let resolved: ResolvedCanvasTarget
     try {
-      session = this.resolveTargetSession(target)
+      resolved = this.resolveTargetSession(target)
     } catch (err) {
       return Promise.reject(err)
     }
 
+    const { session, target: selected } = resolved
     const requestId = `canvas-${crypto.randomUUID()}`
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -243,7 +345,15 @@ export class CanvasHub {
 
       session.pending.set(requestId, { resolve, reject, timer })
       try {
-        session.ws.send(JSON.stringify({ type: 'invoke', requestId, tool, params }))
+        session.ws.send(
+          JSON.stringify({
+            type: 'invoke',
+            requestId,
+            tool,
+            params,
+            ...(selected.workflowPath ? { workflowPath: selected.workflowPath } : {})
+          })
+        )
       } catch (err) {
         clearTimeout(timer)
         session.pending.delete(requestId)
