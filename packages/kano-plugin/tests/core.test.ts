@@ -162,4 +162,67 @@ describe('Task 6: Kano plugin SSOT dual-token store, TOCTOU-safe policy gate, la
     reg.dispose()
     expect(store.listCustomTools()).toHaveLength(0)
   })
+
+  it('test_canvas_selection_persistence_toggle_and_closed_tab_reconciliation', async () => {
+    const mock = createMockPluginApi({ pluginId: 'agent-bridge' })
+    const store = createBridgeStore(mock.api)
+    await store.init()
+
+    expect(store.state.canvasSelection).toEqual({ mode: 'active_only', allowedTargetIds: [] })
+
+    const openTabs = [
+      {
+        targetId: 'canvas-1::workflows/Main.json',
+        canvasId: 'canvas-1',
+        comfyUrl: 'http://127.0.0.1:8188',
+        workflowPath: 'workflows/Main.json',
+        workflowName: 'Main',
+        nodeCount: 95,
+        isActiveTab: true,
+        authorized: true
+      },
+      {
+        targetId: 'canvas-1::workflows/Upscale.json',
+        canvasId: 'canvas-1',
+        comfyUrl: 'http://127.0.0.1:8188',
+        workflowPath: 'workflows/Upscale.json',
+        workflowName: 'Upscale',
+        nodeCount: 24,
+        isActiveTab: false,
+        authorized: false
+      }
+    ]
+    store.reconcileSelectableCanvases(openTabs)
+
+    // In active_only, toggling background tab on switches to custom with [Main, Upscale]
+    await store.toggleCanvasTarget('canvas-1::workflows/Upscale.json')
+    expect(store.state.canvasSelection.mode).toBe('custom')
+    expect(store.state.canvasSelection.allowedTargetIds).toEqual([
+      'canvas-1::workflows/Main.json',
+      'canvas-1::workflows/Upscale.json'
+    ])
+
+    // Reloading from api.storage preserves selection
+    const reloaded = createBridgeStore(mock.api)
+    await reloaded.init()
+    expect(reloaded.state.canvasSelection).toEqual(store.state.canvasSelection)
+
+    // Toggling both off switches cleanly to 'none'
+    await store.toggleCanvasTarget('canvas-1::workflows/Main.json')
+    await store.toggleCanvasTarget('canvas-1::workflows/Upscale.json')
+    expect(store.state.canvasSelection).toEqual({ mode: 'none', allowedTargetIds: [] })
+
+    // Explicit 'none' stays 'none' even when tabs refresh
+    store.reconcileSelectableCanvases(openTabs)
+    expect(store.state.canvasSelection.mode).toBe('none')
+
+    // Select Upscale only, then close Upscale -> custom prunes to empty and reverts to 'active_only'
+    await store.toggleCanvasTarget('canvas-1::workflows/Upscale.json')
+    expect(store.state.canvasSelection).toEqual({
+      mode: 'custom',
+      allowedTargetIds: ['canvas-1::workflows/Upscale.json']
+    })
+    store.reconcileSelectableCanvases([openTabs[0]!])
+    expect(store.state.canvasSelection).toEqual({ mode: 'active_only', allowedTargetIds: [] })
+  })
 })

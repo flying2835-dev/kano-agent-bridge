@@ -1,11 +1,13 @@
 import type { PluginApi } from '@syncshio/kano-plugin-sdk'
 import {
+  expandSelectableCanvases,
   serializeBridgeError,
   type ActivityLogEntry,
   type CanvasRegistration,
   type ConnectedAgentInfo,
   type InvokeRequest,
-  type KanoStateSnapshot
+  type KanoStateSnapshot,
+  type SelectableCanvasInfo
 } from '@kano-agent-bridge/protocol'
 import type { BridgeStore } from '../state/bridge-store.js'
 import { collectKanoAppsWithPaths, executeKanoTool } from './kano-executors.js'
@@ -55,6 +57,10 @@ export function startKanoBridgeClient(api: PluginApi, store: BridgeStore): KanoB
       apps: await collectKanoAppsWithPaths(api),
       launchOverrides: { ...store.state.launchOverrides },
       customTools: store.listCustomTools(),
+      canvasSelection: {
+        mode: store.state.canvasSelection.mode,
+        allowedTargetIds: [...store.state.canvasSelection.allowedTargetIds]
+      },
       updatedAt: new Date().toISOString()
     }
   }
@@ -69,10 +75,18 @@ export function startKanoBridgeClient(api: PluginApi, store: BridgeStore): KanoB
       if (resp.status_code >= 200 && resp.status_code < 300 && resp.body) {
         const data = JSON.parse(resp.body) as {
           canvases?: CanvasRegistration[]
+          selectableCanvases?: SelectableCanvasInfo[]
           connectedAgents?: ConnectedAgentInfo[]
           recentActivity?: ActivityLogEntry[]
         }
         if (Array.isArray(data.canvases)) store.state.canvases = data.canvases
+        if (Array.isArray(data.selectableCanvases)) {
+          store.reconcileSelectableCanvases(data.selectableCanvases)
+        } else if (Array.isArray(data.canvases)) {
+          store.reconcileSelectableCanvases(
+            expandSelectableCanvases(data.canvases, store.state.canvasSelection)
+          )
+        }
         if (Array.isArray(data.connectedAgents)) store.state.connectedAgents = data.connectedAgents
         if (Array.isArray(data.recentActivity) && data.recentActivity.length > 0) {
           store.state.activityLog = data.recentActivity

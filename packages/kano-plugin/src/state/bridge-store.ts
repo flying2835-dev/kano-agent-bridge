@@ -3,22 +3,27 @@ import type { PluginApi } from '@syncshio/kano-plugin-sdk'
 import {
   BridgeError,
   DEFAULT_BRIDGE_PORT,
+  DEFAULT_CANVAS_SELECTION,
   DEFAULT_POLICY_CONFIG,
   EMPTY_LAUNCH_OVERRIDES,
   type ActivityLogEntry,
   type CanvasRegistration,
+  type CanvasSelectionMode,
+  type CanvasSelectionPolicy,
   type ConnectedAgentInfo,
   type CustomPluginToolDef,
   type LaunchOverrides,
   type PolicyAction,
   type PolicyCategory,
-  type PolicyConfig
+  type PolicyConfig,
+  type SelectableCanvasInfo
 } from '@kano-agent-bridge/protocol'
 
 const STORAGE_KEY_TOKENS = 'agent-bridge:tokens:v1'
 const STORAGE_KEY_POLICY = 'agent-bridge:policy:v1'
 const STORAGE_KEY_PAUSED = 'agent-bridge:paused:v1'
 const STORAGE_KEY_OVERRIDES = 'agent-bridge:launch-overrides:v1'
+const STORAGE_KEY_CANVAS_SELECTION = 'agent-bridge:canvas-selection:v1'
 const MAX_LOCAL_LOG = 500
 
 export type CustomToolHandler = (args: Record<string, unknown>) => Promise<unknown> | unknown
@@ -48,6 +53,8 @@ export interface BridgeStoreState {
   needsAgentReconfig: boolean
   lastError: string | null
   canvases: CanvasRegistration[]
+  selectableCanvases: SelectableCanvasInfo[]
+  canvasSelection: CanvasSelectionPolicy
   connectedAgents: ConnectedAgentInfo[]
   activityLog: ActivityLogEntry[]
   launchOverrides: Record<string, LaunchOverrides>
@@ -61,6 +68,10 @@ export interface BridgeStore {
   setAllowNoAuth(enabled: boolean): Promise<void>
   setPaused(paused: boolean): Promise<void>
   setPolicy(category: PolicyCategory, action: PolicyAction): Promise<void>
+  setCanvasSelectionMode(mode: CanvasSelectionMode): Promise<void>
+  toggleCanvasTarget(targetId: string): Promise<void>
+  selectAllCanvases(): Promise<void>
+  reconcileSelectableCanvases(incoming: SelectableCanvasInfo[]): void
   getLaunchOverrides(appId: string): LaunchOverrides
   setLaunchOverrides(appId: string, overrides: Partial<LaunchOverrides>): Promise<LaunchOverrides>
   clearLaunchOverrides(appId: string): Promise<void>
@@ -88,6 +99,8 @@ export function createBridgeStore(api: PluginApi): BridgeStore {
     needsAgentReconfig: false,
     lastError: null,
     canvases: [],
+    selectableCanvases: [],
+    canvasSelection: { mode: DEFAULT_CANVAS_SELECTION.mode, allowedTargetIds: [] },
     connectedAgents: [],
     activityLog: [],
     launchOverrides: {}
@@ -131,6 +144,24 @@ export function createBridgeStore(api: PluginApi): BridgeStore {
       state.launchOverrides = savedOverrides
     }
 
+    const savedSelection = await api.storage
+      .get<Partial<CanvasSelectionPolicy>>(STORAGE_KEY_CANVAS_SELECTION)
+      .catch(() => null)
+    if (
+      savedSelection &&
+      typeof savedSelection === 'object' &&
+      (savedSelection.mode === 'active_only' ||
+        savedSelection.mode === 'custom' ||
+        savedSelection.mode === 'none')
+    ) {
+      state.canvasSelection = {
+        mode: savedSelection.mode,
+        allowedTargetIds: Array.isArray(savedSelection.allowedTargetIds)
+          ? savedSelection.allowedTargetIds.map(String).filter(Boolean)
+          : []
+      }
+    }
+
     state.initialized = true
   }
 
@@ -168,6 +199,102 @@ export function createBridgeStore(api: PluginApi): BridgeStore {
   async function setPolicy(category: PolicyCategory, action: PolicyAction): Promise<void> {
     state.policy = { ...state.policy, [category]: action }
     await api.storage.set(STORAGE_KEY_POLICY, state.policy)
+  }
+
+  function recomputeAuthorizedFlags(): void {
+    const mode = state.canvasSelection.mode
+    const allowedSet = new Set(state.canvasSelection.allowedTargetIds)
+    state.selectableCanvases = state.selectableCanvases.map((item) => ({
+      ...item,
+      authorized:
+        mode === 'none'
+          ? false
+          : mode === 'custom'
+            ? allowedSet.has(item.targetId) || allowedSet.has(item.canvasId)
+            : item.isActiveTab
+    }))
+  }
+
+  async function saveCanvasSelection(next: CanvasSelectionPolicy): Promise<void> {
+    state.canvasSelection = {
+      mode: next.mode,
+      allowedTargetIds: [...next.allowedTargetIds]
+    }
+    recomputeAuthorizedFlags()
+    await api.storage.set(STORAGE_KEY_CANVAS_SELECTION, state.canvasSelection)
+  }
+
+  async function setCanvasSelectionMode(mode: CanvasSelectionMode): Promise<void> {
+    if (mode === 'active_only' || mode === 'none') {
+      await saveCanvasSelection({ mode, allowedTargetIds: [] })
+      return
+    }
+    const currentAuthorized = state.selectableCanvases
+      .filter((c) => c.authorized)
+      .map((c) => c.targetId)
+    await saveCanvasSelection({ mode: 'custom', allowedTargetIds: currentAuthorized })
+  }
+
+  async function selectAllCanvases(): Promise<void> {
+    const allIds = state.selectableCanvases.map((c) => c.targetId)
+    if (allIds.length === 0) {
+      await saveCanvasSelection({ mode: 'active_only', allowedTargetIds: [] })
+      return
+    }
+    await saveCanvasSelection({ mode: 'custom', allowedTargetIds: allIds })
+  }
+
+  async function toggleCanvasTarget(targetId: string): Promise<void> {
+    const baseIds =
+      state.canvasSelection.mode === 'active_only'
+        ? state.selectableCanvases.filter((c) => c.isActiveTab).map((c) => c.targetId)
+        : state.canvasSelection.mode === 'custom'
+          ? [...state.canvasSelection.allowedTargetIds]
+          : []
+
+    const nextSet = new Set(baseIds)
+    if (nextSet.has(targetId)) {
+      nextSet.delete(targetId)
+    } else {
+      nextSet.add(targetId)
+    }
+
+    const nextIds = Array.from(nextSet)
+    if (nextIds.length === 0) {
+      await saveCanvasSelection({ mode: 'none', allowedTargetIds: [] })
+    } else {
+      await saveCanvasSelection({ mode: 'custom', allowedTargetIds: nextIds })
+    }
+  }
+
+  function reconcileSelectableCanvases(incoming: SelectableCanvasInfo[]): void {
+    const liveIds = new Set(incoming.map((c) => c.targetId))
+    const liveCanvasIds = new Set(incoming.map((c) => c.canvasId))
+    let selectionChanged = false
+
+    if (state.canvasSelection.mode === 'custom') {
+      if (incoming.length === 0) {
+        state.canvasSelection = { mode: 'active_only', allowedTargetIds: [] }
+        selectionChanged = true
+      } else {
+        const pruned = state.canvasSelection.allowedTargetIds.filter(
+          (id) => liveIds.has(id) || liveCanvasIds.has(id)
+        )
+        if (pruned.length === 0) {
+          state.canvasSelection = { mode: 'active_only', allowedTargetIds: [] }
+          selectionChanged = true
+        } else if (pruned.length !== state.canvasSelection.allowedTargetIds.length) {
+          state.canvasSelection = { mode: 'custom', allowedTargetIds: pruned }
+          selectionChanged = true
+        }
+      }
+    }
+
+    state.selectableCanvases = incoming.map((item) => ({ ...item }))
+    recomputeAuthorizedFlags()
+    if (selectionChanged) {
+      void api.storage.set(STORAGE_KEY_CANVAS_SELECTION, state.canvasSelection).catch(() => {})
+    }
   }
 
   function getLaunchOverrides(appId: string): LaunchOverrides {
@@ -243,6 +370,10 @@ export function createBridgeStore(api: PluginApi): BridgeStore {
     setAllowNoAuth,
     setPaused,
     setPolicy,
+    setCanvasSelectionMode,
+    toggleCanvasTarget,
+    selectAllCanvases,
+    reconcileSelectableCanvases,
     getLaunchOverrides,
     setLaunchOverrides,
     clearLaunchOverrides,

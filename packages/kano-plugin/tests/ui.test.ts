@@ -140,4 +140,65 @@ describe('Task 8: Kano plugin UI components', () => {
     await new Promise((r) => setTimeout(r, 15))
     expect(store.getLaunchOverrides('comfy-1').extraArgs).toEqual([])
   })
+
+  it('test_overview_multi_canvas_selector_toggles_and_syncs_state', async () => {
+    const { mock, store, client } = setupRuntime()
+    await store.init()
+    store.state.bridgeConnected = true
+    store.reconcileSelectableCanvases([
+      {
+        targetId: 'canvas-1::workflows/MainGen.json',
+        canvasId: 'canvas-1',
+        comfyUrl: 'http://127.0.0.1:8188',
+        workflowPath: 'workflows/MainGen.json',
+        workflowName: 'MainGen',
+        nodeCount: 95,
+        isActiveTab: true,
+        authorized: true
+      },
+      {
+        targetId: 'canvas-1::workflows/Upscale.json',
+        canvasId: 'canvas-1',
+        comfyUrl: 'http://127.0.0.1:8188',
+        workflowPath: 'workflows/Upscale.json',
+        workflowName: 'Upscale',
+        nodeCount: 24,
+        isActiveTab: false,
+        authorized: false
+      },
+      {
+        targetId: 'canvas-2',
+        canvasId: 'canvas-2',
+        comfyUrl: 'http://127.0.0.1:8189',
+        workflowName: 'Inpaint',
+        nodeCount: 18,
+        isActiveTab: true,
+        authorized: true
+      }
+    ])
+    setActiveBridgeRuntime(store, client)
+
+    const { root } = mountPluginComponent(AgentBridgePage, { api: mock.api })
+    await new Promise((r) => setTimeout(r, 20))
+
+    expect(root.content).toContain('MainGen')
+    expect(root.content).toContain('Upscale')
+    expect(root.content).toContain('Inpaint')
+
+    await click(button(root, '全选'))
+    await new Promise((r) => setTimeout(r, 15))
+    expect(store.state.canvasSelection.mode).toBe('custom')
+    expect(store.state.canvasSelection.allowedTargetIds).toHaveLength(3)
+    expect(client.pushStateNow).toHaveBeenCalled()
+
+    await click(button(root, '全部断开'))
+    await new Promise((r) => setTimeout(r, 15))
+    expect(store.state.canvasSelection.mode).toBe('none')
+    expect(root.content).toContain('已断开所有画布授权')
+
+    await click(button(root, '仅当前'))
+    await new Promise((r) => setTimeout(r, 15))
+    expect(store.state.canvasSelection.mode).toBe('active_only')
+    expect(root.content).toContain('智能跟随当前激活画布')
+  })
 })
