@@ -225,4 +225,21 @@ describe('Task 6: Kano plugin SSOT dual-token store, TOCTOU-safe policy gate, la
     store.reconcileSelectableCanvases([openTabs[0]!])
     expect(store.state.canvasSelection).toEqual({ mode: 'active_only', allowedTargetIds: [] })
   })
+
+  it('test_autoReconnect_defaults_true_and_persists_setting', async () => {
+    const mock = createMockPluginApi({ pluginId: 'agent-bridge' })
+    const store = createBridgeStore(mock.api)
+    await store.init()
+    expect(store.state.autoReconnect).toBe(true)
+
+    await store.setAutoReconnect(false)
+    expect(store.state.autoReconnect).toBe(false)
+
+    const reloaded = createBridgeStore(mock.api)
+    await reloaded.init()
+    expect(reloaded.state.autoReconnect).toBe(false)
+
+    await reloaded.setAutoReconnect(true)
+    expect(reloaded.state.autoReconnect).toBe(true)
+  })
 })

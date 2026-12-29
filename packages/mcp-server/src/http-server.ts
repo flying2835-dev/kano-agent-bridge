@@ -195,6 +195,14 @@ export async function startBridgeServer(config: BridgeRuntimeConfig): Promise<Ru
           return
         }
         kanoHub.updateState(body)
+        if (typeof body.autoReconnect === 'boolean' && body.autoReconnect !== config.autoReconnect) {
+          config.autoReconnect = body.autoReconnect
+          try {
+            saveBridgeConfigAtomic({ ...config, port: actualPort })
+          } catch {
+            // Non-fatal; state remains synced in memory
+          }
+        }
         sendJson(res, 200, {
           ok: true,
           canvases: canvasHub.listCanvases(),

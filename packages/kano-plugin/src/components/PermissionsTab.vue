@@ -50,6 +50,20 @@ async function toggleNoAuth() {
   }
 }
 
+async function toggleAutoReconnect() {
+  const next = !store.state.autoReconnect
+  await store.setAutoReconnect(next)
+  void client.pushStateNow()
+  if (next) {
+    if (!store.state.bridgeConnected) {
+      client.reconnectNow()
+    }
+    props.api.ui.toast.success('已开启断线自动重连', '桥接服务断开时 Kano 与 stdio Agent 将自动重连并拉起守护进程')
+  } else {
+    props.api.ui.toast.info('已关闭断线自动重连', '后续断开后需手动点击「检测连接」或手动启动桥接服务')
+  }
+}
+
 async function handleClearOverrides(appId: string) {
   await store.clearLaunchOverrides(appId)
   void client.pushStateNow()
@@ -117,7 +131,21 @@ async function handleClearOverrides(appId: string) {
 
     <!-- Port & fallback auth -->
     <div class="rounded-lg border p-4 space-y-3">
-      <div class="text-sm font-semibold">端口与回环安全</div>
+      <div class="text-sm font-semibold">连接控制、端口与回环安全</div>
+      <div class="flex items-center justify-between text-xs">
+        <div>
+          <div class="font-medium">断线自动重连与自动拉起桥接服务（推荐）</div>
+          <div class="text-[11px] opacity-70">本地桥接服务断开或退出时，Kano 自动重连，外部 stdio Agent 调用时自动重新拉起 19527 服务</div>
+        </div>
+        <button
+          type="button"
+          class="rounded border px-2.5 py-1 text-xs"
+          :class="store.state.autoReconnect ? 'border-emerald-500/60 font-semibold' : 'opacity-75'"
+          @click="toggleAutoReconnect"
+        >
+          {{ store.state.autoReconnect ? '已开启（推荐）' : '已关闭（点击开启）' }}
+        </button>
+      </div>
       <div class="flex items-center gap-2 text-xs">
         <span>监听端口（仅 127.0.0.1）：</span>
         <input

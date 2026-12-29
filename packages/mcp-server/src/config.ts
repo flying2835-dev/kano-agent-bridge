@@ -11,6 +11,7 @@ export interface BridgeRuntimeConfig {
   paired: boolean
   stdioMode: boolean
   allowNoAuth: boolean
+  autoReconnect: boolean
   allowHeadlessWithoutKano: boolean
   trustedComfyHosts: string[]
   allowedUploadRoots: string[]
@@ -25,6 +26,7 @@ interface PersistedBridgeConfig {
   port: number
   masterToken: string
   canvasToken: string
+  autoReconnect?: boolean
   trustedComfyHosts?: string[]
   pid?: number
   startedAt?: string
@@ -80,6 +82,18 @@ export function loadBridgeConfig(
 
   const stdioMode = hasFlag(argv, '--stdio')
   const allowNoAuth = hasFlag(argv, '--allow-no-auth') || env.KANO_BRIDGE_ALLOW_NO_AUTH === '1'
+  const envAutoReconnectRaw = env.KANO_BRIDGE_AUTO_RECONNECT?.trim().toLowerCase()
+  const autoReconnect = hasFlag(argv, '--no-auto-reconnect')
+    ? false
+    : hasFlag(argv, '--auto-reconnect')
+      ? true
+      : envAutoReconnectRaw === '0' || envAutoReconnectRaw === 'false'
+        ? false
+        : envAutoReconnectRaw === '1' || envAutoReconnectRaw === 'true'
+          ? true
+          : typeof persisted.autoReconnect === 'boolean'
+            ? persisted.autoReconnect
+            : true
   const allowHeadlessWithoutKano =
     hasFlag(argv, '--allow-headless-without-kano') || env.KANO_BRIDGE_ALLOW_HEADLESS === '1'
   const standalone = hasFlag(argv, '--standalone') || allowHeadlessWithoutKano
@@ -114,6 +128,7 @@ export function loadBridgeConfig(
     paired,
     stdioMode,
     allowNoAuth,
+    autoReconnect,
     allowHeadlessWithoutKano,
     trustedComfyHosts,
     allowedUploadRoots,
@@ -178,6 +193,7 @@ export function saveBridgeConfigAtomic(config: BridgeRuntimeConfig): void {
       port: config.port,
       masterToken: config.masterToken,
       canvasToken: config.canvasToken,
+      autoReconnect: config.autoReconnect,
       trustedComfyHosts: config.trustedComfyHosts,
       pid: config.pid ?? process.pid,
       startedAt: config.startedAt ?? new Date().toISOString()

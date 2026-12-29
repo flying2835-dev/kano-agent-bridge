@@ -37,9 +37,10 @@ function Publish-PackageIfNeeded {
   param(
     [string]$Label,
     [string]$Dir,
-    [string]$PkgName,
-    [string]$Version = '0.1.0'
+    [string]$PkgName
   )
+  $pkgJson = Get-Content (Join-Path $Dir 'package.json') -Raw | ConvertFrom-Json
+  $Version = $pkgJson.version
   Write-Host "$Label $PkgName@$Version..." -ForegroundColor Cyan
   $existing = & npm.cmd view "$PkgName@$Version" version --registry=$REGISTRY 2>$null
   if ($LASTEXITCODE -eq 0 -and ($existing -match [regex]::Escape($Version))) {

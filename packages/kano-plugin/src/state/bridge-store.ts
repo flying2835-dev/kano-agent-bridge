@@ -43,6 +43,7 @@ export interface BridgeStoreState {
   initialized: boolean
   port: number
   allowNoAuth: boolean
+  autoReconnect: boolean
   masterToken: string
   canvasToken: string
   paused: boolean
@@ -66,6 +67,7 @@ export interface BridgeStore {
   rotateTokens(): Promise<{ oldMasterToken: string; masterToken: string; canvasToken: string }>
   setPort(port: number): Promise<void>
   setAllowNoAuth(enabled: boolean): Promise<void>
+  setAutoReconnect(enabled: boolean): Promise<void>
   setPaused(paused: boolean): Promise<void>
   setPolicy(category: PolicyCategory, action: PolicyAction): Promise<void>
   setCanvasSelectionMode(mode: CanvasSelectionMode): Promise<void>
@@ -89,6 +91,7 @@ export function createBridgeStore(api: PluginApi): BridgeStore {
     initialized: false,
     port: DEFAULT_BRIDGE_PORT,
     allowNoAuth: false,
+    autoReconnect: true,
     masterToken: '',
     canvasToken: '',
     paused: false,
@@ -117,6 +120,9 @@ export function createBridgeStore(api: PluginApi): BridgeStore {
 
     const savedNoAuth = await api.settings.get<boolean>('allowNoAuth').catch(() => false)
     state.allowNoAuth = Boolean(savedNoAuth)
+
+    const savedAutoReconnect = await api.settings.get<boolean>('autoReconnect').catch(() => true)
+    state.autoReconnect = typeof savedAutoReconnect === 'boolean' ? savedAutoReconnect : true
 
     let tokens = await api.storage.get<StoredTokens>(STORAGE_KEY_TOKENS).catch(() => null)
     if (!tokens?.masterToken || !tokens?.canvasToken || tokens.masterToken === tokens.canvasToken) {
@@ -189,6 +195,11 @@ export function createBridgeStore(api: PluginApi): BridgeStore {
   async function setAllowNoAuth(enabled: boolean): Promise<void> {
     state.allowNoAuth = Boolean(enabled)
     await api.settings.set('allowNoAuth', state.allowNoAuth)
+  }
+
+  async function setAutoReconnect(enabled: boolean): Promise<void> {
+    state.autoReconnect = Boolean(enabled)
+    await api.settings.set('autoReconnect', state.autoReconnect)
   }
 
   async function setPaused(paused: boolean): Promise<void> {
@@ -368,6 +379,7 @@ export function createBridgeStore(api: PluginApi): BridgeStore {
     rotateTokens,
     setPort,
     setAllowNoAuth,
+    setAutoReconnect,
     setPaused,
     setPolicy,
     setCanvasSelectionMode,

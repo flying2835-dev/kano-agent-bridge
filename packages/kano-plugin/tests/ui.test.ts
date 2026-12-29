@@ -201,4 +201,28 @@ describe('Task 8: Kano plugin UI components', () => {
     expect(store.state.canvasSelection.mode).toBe('active_only')
     expect(root.content).toContain('智能跟随当前激活画布')
   })
+
+  it('test_permissions_tab_toggles_autoReconnect_and_reconnects_when_re_enabled', async () => {
+    const { mock, store, client } = setupRuntime()
+    await store.init()
+    store.state.bridgeConnected = false
+    setActiveBridgeRuntime(store, client)
+
+    const { root } = mountPluginComponent(AgentBridgePage, { api: mock.api })
+    await click(button(root, '权限与参数'))
+    await new Promise((r) => setTimeout(r, 15))
+
+    expect(root.content).toContain('断线自动重连')
+    expect(store.state.autoReconnect).toBe(true)
+
+    await click(button(root, '已开启（推荐）'))
+    await new Promise((r) => setTimeout(r, 15))
+    expect(store.state.autoReconnect).toBe(false)
+    expect(client.pushStateNow).toHaveBeenCalled()
+
+    await click(button(root, '已关闭（点击开启）'))
+    await new Promise((r) => setTimeout(r, 15))
+    expect(store.state.autoReconnect).toBe(true)
+    expect(client.reconnectNow).toHaveBeenCalled()
+  })
 })

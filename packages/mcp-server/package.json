@@ -1,6 +1,6 @@
 {
   "name": "kano-agent-bridge-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local MCP Streamable HTTP, stdio proxy, and universal HTTP tool bridge daemon for Kano Agent Bridge",
   "author": "flying",
   "license": "MIT",
@@ -25,7 +25,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "kano-agent-bridge-protocol": "^0.1.0",
+    "kano-agent-bridge-protocol": "^0.1.1",
     "@modelcontextprotocol/sdk": "^1.25.0",
     "ws": "^8.18.0",
     "zod": "^4.0.0"

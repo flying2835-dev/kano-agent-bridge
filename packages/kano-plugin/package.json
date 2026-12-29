@@ -1,6 +1,6 @@
 {
   "name": "kano-plugin-agent-bridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "让 Antigravity、WorkBuddy、DeepSeek (dsh)、Claude、Cursor 或任意 MCP / HTTP AI Agent 安全连接并实时操控 Kano 启动器与 ComfyUI 多活画布。",
   "author": "flying",
   "license": "MIT",
@@ -37,7 +37,7 @@
     "vue": "^3.4.0"
   },
   "devDependencies": {
-    "kano-agent-bridge-protocol": "^0.1.0",
+    "kano-agent-bridge-protocol": "^0.1.1",
     "@syncshio/kano-plugin-sdk": "^1.5.1",
     "@vitejs/plugin-vue": "^5.2.3",
     "autoprefixer": "^10.4.20",

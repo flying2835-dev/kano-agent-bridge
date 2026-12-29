@@ -1,6 +1,6 @@
 {
   "name": "kano-agent-bridge-protocol",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shared protocol, 32-tool catalog, security types, and agent config templates for Kano Agent Bridge",
   "author": "flying",
   "license": "MIT",

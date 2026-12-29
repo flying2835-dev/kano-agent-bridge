@@ -1,6 +1,6 @@
 import type { SerializedBridgeError } from './errors.js'
 
-export const PROTOCOL_VERSION = '0.1.0'
+export const PROTOCOL_VERSION = '0.1.1'
 export const DEFAULT_BRIDGE_PORT = 19527
 
 export type PolicyCategory =
@@ -79,6 +79,7 @@ export interface KanoStateSnapshot {
   pluginVersion: string
   paused: boolean
   allowNoAuth: boolean
+  autoReconnect?: boolean
   policy: PolicyConfig
   apps: KanoAppSummary[]
   launchOverrides: Record<string, LaunchOverrides>

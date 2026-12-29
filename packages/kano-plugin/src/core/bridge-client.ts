@@ -53,6 +53,7 @@ export function startKanoBridgeClient(api: PluginApi, store: BridgeStore): KanoB
       pluginVersion: api.meta.getPluginVersion(),
       paused: store.state.paused,
       allowNoAuth: store.state.allowNoAuth,
+      autoReconnect: store.state.autoReconnect,
       policy: { ...store.state.policy },
       apps: await collectKanoAppsWithPaths(api),
       launchOverrides: { ...store.state.launchOverrides },
@@ -150,12 +151,14 @@ export function startKanoBridgeClient(api: PluginApi, store: BridgeStore): KanoB
   }
 
   function scheduleReconnect(): void {
-    if (stopped || reconnectTimer) return
+    if (stopped || reconnectTimer || !store.state.autoReconnect) return
     const wait = backoffMs
     backoffMs = Math.min(15000, Math.round(backoffMs * 1.6))
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null
-      void connectLoop()
+      if (!stopped && store.state.autoReconnect) {
+        void connectLoop()
+      }
     }, wait)
   }
 

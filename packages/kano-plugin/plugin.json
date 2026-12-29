@@ -3,7 +3,7 @@
   "manifestVersion": 1,
   "id": "agent-bridge",
   "name": "Agent Bridge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "让 Antigravity、DeepSeek (dsh)、WorkBuddy 或任意支持 MCP / HTTP Tool API 的外部 AI Agent 安全连接并操控 Kano 启动器与 ComfyUI 活画布。",
   "author": "flying",
   "homepage": "https://github.com/flying2835-dev/kano-agent-bridge",
@@ -53,6 +53,13 @@
       "description": "仅对不支持自定义 Header 的本机客户端生效，Host/Origin/暂停开关与高危确认门控依然生效",
       "type": "boolean",
       "default": false
+    },
+    {
+      "id": "autoReconnect",
+      "label": "断线自动重连与自动拉起桥接服务",
+      "description": "当本地桥接服务断开或意外退出时，Kano 插件自动重连，外部 stdio Agent 调用时自动重新拉起守护进程（默认开启）",
+      "type": "boolean",
+      "default": true
     }
   ]
 }

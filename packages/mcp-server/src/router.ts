@@ -79,6 +79,7 @@ export class ToolRouter {
       version: PROTOCOL_VERSION,
       paired: this.guard.isPaired(),
       allowNoAuth: this.guard.isAllowNoAuth(),
+      autoReconnect: kanoState?.autoReconnect ?? true,
       allowHeadlessWithoutKano: this.guard.isAllowHeadlessWithoutKano(),
       kanoConnected: this.kanoHub.isConnected(),
       kanoPaused: this.kanoHub.isPaused(),

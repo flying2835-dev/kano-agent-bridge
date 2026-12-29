@@ -21,6 +21,83 @@ export interface EnsureDaemonOptions {
   lockTimeoutMs?: number
 }
 
+export interface AutoReconnectOptions extends EnsureDaemonOptions {
+  onBeforeRetry?: () => void
+  waitForKanoMs?: number
+}
+
+async function waitForKanoReattach(baseUrl: string, token: string, maxWaitMs: number): Promise<void> {
+  if (maxWaitMs <= 0 || !token) return
+  const deadline = Date.now() + maxWaitMs
+  while (Date.now() < deadline) {
+    try {
+      const resp = await fetch(`${baseUrl}/api/v1/status`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(800)
+      })
+      if (resp.ok) {
+        const data = (await resp.json()) as { kanoConnected?: boolean }
+        if (data.kanoConnected) return
+      }
+    } catch {
+      // keep waiting briefly
+    }
+    await sleep(250)
+  }
+}
+
+export async function runWithAutoReconnect<T>(
+  config: BridgeRuntimeConfig,
+  operation: () => Promise<T>,
+  options: AutoReconnectOptions = {}
+): Promise<T> {
+  const baseUrl = `http://127.0.0.1:${config.port}`
+  try {
+    return await operation()
+  } catch (err) {
+    options.onBeforeRetry?.()
+
+    const freshCfg = loadBridgeConfig([], {
+      ...process.env,
+      KANO_BRIDGE_CONFIG_DIR: config.configDir,
+      KANO_BRIDGE_PORT: String(config.port),
+      ...(config.masterToken ? { KANO_BRIDGE_TOKEN: config.masterToken } : {}),
+      ...(config.canvasToken ? { KANO_BRIDGE_CANVAS_TOKEN: config.canvasToken } : {})
+    })
+    const health = await probeHealth(baseUrl)
+
+    if (health && health.paired === false) {
+      throw new BridgeError(
+        'BRIDGE_UNPAIRED',
+        'Bridge daemon is unpaired. Open Kano -> Agent Bridge -> Connect Agents and start the bridge with Kano tokens once to pair.'
+      )
+    }
+
+    if (!freshCfg.autoReconnect) {
+      if (!health) {
+        throw new BridgeError(
+          'KANO_DISCONNECTED',
+          'Local bridge daemon is offline and auto-reconnect is disabled in Kano Agent Bridge settings.'
+        )
+      }
+      throw err
+    }
+
+    const wasOffline = !health
+    if (wasOffline) {
+      await ensureDaemonRunning(freshCfg, options)
+      await waitForKanoReattach(
+        baseUrl,
+        freshCfg.masterToken || config.masterToken,
+        options.waitForKanoMs ?? 2500
+      )
+    }
+
+    // Retry once after daemon revive or stale upstream session reset
+    return await operation()
+  }
+}
+
 async function sleep(ms: number): Promise<void> {
   await new Promise((r) => setTimeout(r, ms))
 }
@@ -154,10 +231,24 @@ export async function ensureDaemonRunning(
 }
 
 export async function runStdioProxy(config: BridgeRuntimeConfig): Promise<void> {
-  const { baseUrl } = await ensureDaemonRunning(config)
+  const baseUrl = `http://127.0.0.1:${config.port}`
+  if (config.autoReconnect) {
+    await ensureDaemonRunning(config)
+  } else if (await probeHealth(baseUrl)) {
+    // Already running; connect directly without auto-spawning
+  }
 
   let upstreamClient: Client | null = null
   let upstreamTransport: StreamableHTTPClientTransport | null = null
+
+  function resetUpstream(): void {
+    const prevTransport = upstreamTransport
+    const prevClient = upstreamClient
+    upstreamClient = null
+    upstreamTransport = null
+    void prevTransport?.terminateSession().catch(() => {})
+    void prevClient?.close().catch(() => {})
+  }
 
   const stdioServer = new Server(
     { name: 'kano-agent-bridge-stdio-proxy', version: PROTOCOL_VERSION },
@@ -195,10 +286,16 @@ export async function runStdioProxy(config: BridgeRuntimeConfig): Promise<void> 
 
   stdioServer.setRequestHandler(ListToolsRequestSchema, async () => {
     try {
-      const client = await getConnectedUpstream()
-      return await client.listTools()
+      return await runWithAutoReconnect(
+        config,
+        async () => {
+          const client = await getConnectedUpstream()
+          return await client.listTools()
+        },
+        { onBeforeRetry: resetUpstream, waitForKanoMs: 0 }
+      )
     } catch {
-      // Daemon unpaired/not yet paired: still expose static 32-tool catalog so MCP client stays connected cleanly
+      // Daemon offline/unpaired: still expose static 32-tool catalog so MCP client stays connected cleanly
       return {
         tools: CORE_TOOL_CATALOG.map((t) => ({
           name: t.name,
@@ -211,35 +308,19 @@ export async function runStdioProxy(config: BridgeRuntimeConfig): Promise<void> 
 
   stdioServer.setRequestHandler(CallToolRequestSchema, async (request) => {
     try {
-      const client = await getConnectedUpstream()
-      return await client.callTool({
-        name: request.params.name,
-        arguments: request.params.arguments
-      })
+      return await runWithAutoReconnect(
+        config,
+        async () => {
+          const client = await getConnectedUpstream()
+          return await client.callTool({
+            name: request.params.name,
+            arguments: request.params.arguments
+          })
+        },
+        { onBeforeRetry: resetUpstream }
+      )
     } catch (err) {
-      upstreamClient = null
-      upstreamTransport = null
-      const health = await probeHealth(baseUrl)
-      if (health && health.paired === false) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify(
-                serializeBridgeError(
-                  new BridgeError(
-                    'BRIDGE_UNPAIRED',
-                    'Bridge daemon is unpaired. Open Kano -> Agent Bridge -> Connect Agents and start the bridge with Kano tokens once to pair.'
-                  )
-                ),
-                null,
-                2
-              )
-            }
-          ]
-        }
-      }
+      resetUpstream()
       return {
         isError: true,
         content: [{ type: 'text', text: JSON.stringify(serializeBridgeError(err), null, 2) }]

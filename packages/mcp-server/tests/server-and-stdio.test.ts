@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import WebSocket from 'ws'
-import { CORE_TOOL_CATALOG } from 'kano-agent-bridge-protocol'
-import { loadBridgeConfig } from '../src/config.js'
+import { CORE_TOOL_CATALOG, DEFAULT_POLICY_CONFIG } from 'kano-agent-bridge-protocol'
+import { loadBridgeConfig, saveBridgeConfigAtomic } from '../src/config.js'
 import { startBridgeServer, type RunningBridgeServer } from '../src/http-server.js'
-import { ensureDaemonRunning } from '../src/stdio-proxy.js'
+import { ensureDaemonRunning, runWithAutoReconnect } from '../src/stdio-proxy.js'
 
 const runningServers: RunningBridgeServer[] = []
 const tempDirs: string[] = []
@@ -218,5 +218,106 @@ describe('Task 5: MCP Streamable HTTP, universal REST/OpenAPI, token rotation, a
     expect(r1.baseUrl).toBe(`http://127.0.0.1:${freePort}`)
     expect(r2.baseUrl).toBe(`http://127.0.0.1:${freePort}`)
     expect(spawns).toBe(1)
+  })
+
+  it('test_config_persists_autoReconnect_and_kano_state_syncs_it', async () => {
+    const dir = makeTempDir()
+    const cfg = loadBridgeConfig([], {
+      KANO_BRIDGE_CONFIG_DIR: dir,
+      KANO_BRIDGE_PORT: '0',
+      KANO_BRIDGE_TOKEN: 'master-ar-1',
+      KANO_BRIDGE_CANVAS_TOKEN: 'canvas-ar-2'
+    })
+    expect(cfg.autoReconnect).toBe(true)
+
+    const srv = await startBridgeServer(cfg)
+    runningServers.push(srv)
+    const baseUrl = `http://127.0.0.1:${srv.port}`
+
+    // Kano pushes autoReconnect: false -> persists to config.json and exposed in /api/v1/status
+    const stateRes = await fetch(`${baseUrl}/bridge/kano/state`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer master-ar-1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kanoVersion: '1.1.5',
+        pluginVersion: '0.1.1',
+        paused: false,
+        allowNoAuth: false,
+        autoReconnect: false,
+        policy: { ...DEFAULT_POLICY_CONFIG },
+        apps: [],
+        launchOverrides: {},
+        customTools: [],
+        updatedAt: new Date().toISOString()
+      })
+    })
+    expect(stateRes.status).toBe(200)
+
+    const statusRes = await fetch(`${baseUrl}/api/v1/status`, {
+      headers: { Authorization: 'Bearer master-ar-1' }
+    })
+    const statusJson = (await statusRes.json()) as { autoReconnect?: boolean }
+    expect(statusJson.autoReconnect).toBe(false)
+
+    const reloaded = loadBridgeConfig([], { KANO_BRIDGE_CONFIG_DIR: dir })
+    expect(reloaded.autoReconnect).toBe(false)
+
+    // CLI flag overrides persisted setting
+    const forcedOn = loadBridgeConfig(['--auto-reconnect'], { KANO_BRIDGE_CONFIG_DIR: dir })
+    expect(forcedOn.autoReconnect).toBe(true)
+  })
+
+  it('test_stdio_proxy_auto_revives_daemon_when_enabled_and_blocks_when_disabled', async () => {
+    const dir = makeTempDir()
+    const probe = http.createServer()
+    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', () => resolve()))
+    const freePort = (probe.address() as { port: number }).port
+    await new Promise<void>((resolve) => probe.close(() => resolve()))
+
+    const cfg = loadBridgeConfig([], {
+      KANO_BRIDGE_CONFIG_DIR: dir,
+      KANO_BRIDGE_PORT: String(freePort),
+      KANO_BRIDGE_TOKEN: 'revive-master-tok',
+      KANO_BRIDGE_CANVAS_TOKEN: 'revive-canvas-tok'
+    })
+    saveBridgeConfigAtomic(cfg)
+
+    let spawns = 0
+    let attempts = 0
+    const spawnInProcess = async () => {
+      spawns += 1
+      const s = await startBridgeServer(cfg)
+      runningServers.push(s)
+    }
+
+    // First attempt simulates dead daemon ("fetch failed"); autoReconnect=true revives daemon and retries cleanly
+    const okRes = await runWithAutoReconnect(
+      cfg,
+      async () => {
+        attempts += 1
+        if (attempts === 1) throw new Error('fetch failed')
+        return { revived: true }
+      },
+      { spawnDaemon: spawnInProcess, waitForKanoMs: 0 }
+    )
+    expect(okRes).toEqual({ revived: true })
+    expect(spawns).toBe(1)
+    expect(attempts).toBe(2)
+
+    // Now stop the revived server and persist autoReconnect=false -> must NOT spawn, throws KANO_DISCONNECTED
+    for (const s of runningServers.splice(0)) await s.close()
+    saveBridgeConfigAtomic({ ...cfg, autoReconnect: false })
+
+    spawns = 0
+    await expect(
+      runWithAutoReconnect(
+        cfg,
+        async () => {
+          throw new Error('fetch failed')
+        },
+        { spawnDaemon: spawnInProcess, waitForKanoMs: 0 }
+      )
+    ).rejects.toMatchObject({ code: 'KANO_DISCONNECTED' })
+    expect(spawns).toBe(0)
   })
 })
